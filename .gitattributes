@@ -61,3 +61,8 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+_memory/** text eol=lf
+*.cmd -text
+_memory/loop/LEARNINGS.md merge=union
+_memory/loop/ESCALATIONS.md merge=union
+*.sh text eol=lf
