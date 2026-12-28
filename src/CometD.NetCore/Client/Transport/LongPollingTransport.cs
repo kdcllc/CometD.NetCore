@@ -183,7 +183,7 @@ namespace CometD.NetCore.Client.Transport
                 timeout = Math.Min(timeout + GetOption(MAX_NETWORK_DELAY_OPTION, 5000), int.MaxValue);
             }
 
-            var content = JsonConvert.SerializeObject(ObjectConverter.ToListOfDictionary(messages));
+            var content = BayeuxJson.Serialize(ObjectConverter.ToListOfDictionary(messages));
 
             _logger?.LogDebug($"Send: {content}");
 

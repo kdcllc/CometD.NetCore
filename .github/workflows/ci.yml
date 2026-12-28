@@ -1,4 +1,4 @@
-# Build, test (with coverage gate), pack and publish CometD.NetCore2.
+# Build, test (with coverage gate), pack and publish CometD.NetCore2 and CometD.NetCore2.PubSub.
 #
 # Development model: master plus short-lived feat/* and fix/* branches.
 #   push to master  -> stable release: build, test, publish <version> to nuget.org, then create
@@ -13,12 +13,14 @@
 # and the PR check fails until it does (the check prints the version the merge will release).
 #
 # Versions are computed by GitVersion 6.x from GitVersion.yml and git history (fetch-depth: 0);
-# every package gets the same SemVer. Bump with "+semver: minor|major" in a commit message.
+# both packages (CometD.NetCore2 and CometD.NetCore2.PubSub) get the same SemVer. Bump with "+semver: minor|major" in a commit message.
 #
 # Publishing uses nuget.org Trusted Publishing (OIDC); there is no long-lived API key.
 # One-time setup:
 #   1. On nuget.org, open "Trusted Publishing" and add a policy with repository owner
 #      "kdcllc", repository "CometD.NetCore", workflow file "ci.yml" (no environment).
+#      The policy must cover both package IDs, CometD.NetCore2 and CometD.NetCore2.PubSub
+#      (for example a "CometD.NetCore2*" glob, or list both packages).
 #   2. In GitHub, under Settings > Secrets and variables > Actions > Variables, set the
 #      repository variable NUGET_USER to the nuget.org profile name (not the email).
 name: ci

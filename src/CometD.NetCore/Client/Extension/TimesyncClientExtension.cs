@@ -29,7 +29,7 @@ namespace CometD.NetCore.Client.Extension
             {
                 // A timesync parsed off the wire is a JObject.
                 var sync = timesync is JObject json
-                    ? json.ToObject<Dictionary<string, object>>()
+                    ? BayeuxJson.ToObject<Dictionary<string, object>>(json)
                     : timesync as Dictionary<string, object>;
                 if (sync != null)
                 {

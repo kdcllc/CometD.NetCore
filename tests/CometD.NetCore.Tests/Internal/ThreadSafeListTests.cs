@@ -87,19 +87,20 @@ namespace CometD.NetCore.Tests.Internal
         }
 
         [Fact]
-        public void AccessDuringEnumeration_OnSameThread_Throws()
+        public void AccessDuringEnumeration_OnSameThread_UsesSnapshot()
         {
             var list = Create(1);
+            var visited = new List<int>();
 
             foreach (var item in list)
             {
-                // CHARACTERIZATION: suspected bug — the enumerator holds a non-recursive read lock, so re-entrant use throws
-                Assert.Throws<LockRecursionException>(() => list.Count);
-                Assert.Throws<LockRecursionException>(() => list.Add(item));
+                visited.Add(item);
+                Assert.True(list.Count >= 1);
+                list.Add(item + 10);
             }
 
-            list.Add(2);
-            Assert.Equal(2, list.Count);
+            Assert.Equal(new[] { 1 }, visited);
+            Assert.Equal(new[] { 1, 11 }, list.ToArray());
         }
 
         [Fact]
