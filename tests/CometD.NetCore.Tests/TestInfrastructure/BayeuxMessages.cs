@@ -14,6 +14,8 @@ namespace CometD.NetCore.Tests.TestInfrastructure
         /// <summary>Client id used by the fakes unless configured otherwise.</summary>
         public const string DefaultClientId = "test-client-id";
 
+        private static readonly JsonSerializer Plain = JsonSerializer.Create(new JsonSerializerSettings());
+
         /// <summary>Builds an advice object.</summary>
         public static Dictionary<string, object> Advice(string reconnect, int? interval = null, int? timeout = null)
         {
@@ -84,7 +86,7 @@ namespace CometD.NetCore.Tests.TestInfrastructure
 
         /// <summary>Converts a built message to the product's message type, shaped as parsed from the wire (JArray, JObject, long).</summary>
         public static IMutableMessage ToMessage(IDictionary<string, object> message)
-            => DictionaryMessage.ParseMessages(JsonConvert.SerializeObject(new[] { message }))[0];
+            => DictionaryMessage.ParseMessages(PlainSerialize(new[] { message }))[0];
 
         /// <summary>The default successful reply to a request message, echoing id, channel, clientId and subscription.</summary>
         public static Dictionary<string, object> SuccessReplyTo(IDictionary<string, object> request, string clientId = DefaultClientId, int connectTimeout = 30000)
@@ -144,6 +146,13 @@ namespace CometD.NetCore.Tests.TestInfrastructure
             {
                 message[key] = value;
             }
+        }
+
+        private static string PlainSerialize(object value)
+        {
+            var sw = new System.IO.StringWriter();
+            Plain.Serialize(sw, value);
+            return sw.ToString();
         }
     }
 }

@@ -21,6 +21,16 @@ namespace CometD.NetCore.Tests.TestInfrastructure
     /// <summary>In-process Bayeux HTTP server bound to the loopback address.</summary>
     public sealed class FakeBayeuxServer : IDisposable
     {
+        // Private serializer: JsonSerializer.Create does not merge JsonConvert.DefaultSettings, so the fake server stays honest.
+        private static readonly JsonSerializer Plain = JsonSerializer.Create(new JsonSerializerSettings());
+
+        private static string PlainSerialize(object value)
+        {
+            var sw = new StringWriter();
+            Plain.Serialize(sw, value);
+            return sw.ToString();
+        }
+
         private readonly HttpListener _listener = new HttpListener();
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private readonly ConcurrentQueue<RecordedRequest> _requests = new ConcurrentQueue<RecordedRequest>();
@@ -174,7 +184,7 @@ namespace CometD.NetCore.Tests.TestInfrastructure
             List<IDictionary<string, object>> messages = null;
             try
             {
-                messages = JsonConvert.DeserializeObject<List<Dictionary<string, object>>>(body)?
+                messages = Plain.Deserialize<List<Dictionary<string, object>>>(new JsonTextReader(new StringReader(body)))?
                     .Cast<IDictionary<string, object>>()
                     .ToList();
             }
@@ -211,7 +221,7 @@ namespace CometD.NetCore.Tests.TestInfrastructure
                 }
 
                 messages.AddRange(reply.Messages);
-                body = JsonConvert.SerializeObject(messages);
+                body = PlainSerialize(messages);
             }
 
             var bytes = Encoding.UTF8.GetBytes(body);

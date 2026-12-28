@@ -1,6 +1,14 @@
 Change Log
 ===============================================================================
 
+Version 2.1.1
+---------------------------
+Fixes
+
+* Calling `Disconnect()` or sending from inside an extension callback no longer throws `LockRecursionException`; the extension list is enumerated from a snapshot (#25, #37)
+* Messages are serialized and parsed with library-owned JSON settings, so an app's `JsonConvert.DefaultSettings` (e.g. `TypeNameHandling`) no longer adds `$type` to Bayeux messages (#42)
+* `VersionPrefix` set to 2.1.1
+
 Version 2.1.0
 ---------------------------
 * Add the `CometD.NetCore2.PubSub` package for the Salesforce Pub/Sub API (gRPC), targeting `net8.0` and `net10.0`

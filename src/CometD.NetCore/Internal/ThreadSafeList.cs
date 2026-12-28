@@ -198,19 +198,20 @@ namespace System.Collections.Generic
 
         public IEnumerator<T> GetEnumerator()
         {
+            // Snapshot under the read lock, then enumerate the copy lock-free so re-entrant
+            // callers (e.g. an extension calling Disconnect()) do not hit LockRecursionException.
+            T[] snapshot;
             _lock.EnterReadLock();
-
             try
             {
-                foreach (var value in _list)
-                {
-                    yield return value;
-                }
+                snapshot = _list.ToArray();
             }
             finally
             {
                 _lock.ExitReadLock();
             }
+
+            return ((IEnumerable<T>)snapshot).GetEnumerator();
         }
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()

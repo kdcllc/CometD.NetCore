@@ -36,7 +36,7 @@ namespace CometD.NetCore.Common
                 TryGetValue(MessageFields.ADVICE_FIELD, out var advice);
                 if (advice is JObject)
                 {
-                    advice = JsonConvert.DeserializeObject<IDictionary<string, object>>(advice.ToString());
+                    advice = BayeuxJson.Deserialize<IDictionary<string, object>>(advice.ToString());
                     this[MessageFields.ADVICE_FIELD] = advice;
                 }
 
@@ -120,13 +120,13 @@ namespace CometD.NetCore.Common
                 TryGetValue(MessageFields.DATA_FIELD, out var data);
                 if (data is string)
                 {
-                    data = JsonConvert.DeserializeObject<Dictionary<string, object>>(data as string);
+                    data = BayeuxJson.Deserialize<Dictionary<string, object>>(data as string);
                     this[MessageFields.DATA_FIELD] = data;
                 }
 
                 if (data is JObject json)
                 {
-                    data = json.ToObject<Dictionary<string, object>>();
+                    data = BayeuxJson.ToObject<Dictionary<string, object>>(json);
                     this[MessageFields.DATA_FIELD] = data;
                 }
 
@@ -147,13 +147,13 @@ namespace CometD.NetCore.Common
                 TryGetValue(MessageFields.EXT_FIELD, out var ext);
                 if (ext is string)
                 {
-                    ext = JsonConvert.DeserializeObject<Dictionary<string, object>>(ext as string);
+                    ext = BayeuxJson.Deserialize<Dictionary<string, object>>(ext as string);
                     this[MessageFields.EXT_FIELD] = ext;
                 }
 
                 if (ext is JObject)
                 {
-                    ext = JsonConvert.DeserializeObject<Dictionary<string, object>>(ext.ToString());
+                    ext = BayeuxJson.Deserialize<Dictionary<string, object>>(ext.ToString());
                     this[MessageFields.EXT_FIELD] = ext;
                 }
 
@@ -171,7 +171,7 @@ namespace CometD.NetCore.Common
             set => this[MessageFields.ID_FIELD] = value;
         }
 
-        public string Json => JsonConvert.SerializeObject(this as IDictionary<string, object>);
+        public string Json => BayeuxJson.Serialize(this as IDictionary<string, object>);
 
         public bool Meta => ChannelId.IsMeta(Channel);
 
@@ -188,7 +188,7 @@ namespace CometD.NetCore.Common
         public static IList<IMutableMessage> ParseMessages(string content)
         {
             // Will throw when unable to parse -- letting the consumer decide what to do about that.
-            var dictionaryList = JsonConvert.DeserializeObject<IList<IDictionary<string, object>>>(content);
+            var dictionaryList = BayeuxJson.Deserialize<IList<IDictionary<string, object>>>(content);
 
             var messages = new List<IMutableMessage>();
 
