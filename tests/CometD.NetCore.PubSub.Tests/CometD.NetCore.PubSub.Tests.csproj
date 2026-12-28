@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>CometD.NetCore.PubSub.Tests</RootNamespace>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);COMETDPUBSUB001</NoWarn>
+  </PropertyGroup>
+
+  <!-- Coverage gate: unfiltered runs collect coverage and fail below 80% line / 70% branch. -->
+  <PropertyGroup>
+    <!-- Filtered runs (dotnet test with a filter) are not gated; a command-line /p:CollectCoverage still wins
+         (global properties override project ones). -->
+    <CollectCoverage Condition="'$(VSTestTestCaseFilter)' == ''">true</CollectCoverage>
+    <Include>[CometD.NetCore.PubSub]*</Include>
+    <!-- Generated gRPC/protobuf code is not product code. -->
+    <ExcludeByAttribute>GeneratedCodeAttribute</ExcludeByAttribute>
+    <ExcludeByFile>**/obj/**/*.cs</ExcludeByFile>
+    <Threshold>80,70</Threshold>
+    <ThresholdType>line,branch</ThresholdType>
+    <ThresholdStat>total</ThresholdStat>
+    <CoverletOutputFormat>cobertura,json</CoverletOutputFormat>
+    <CoverletOutput>$(MSBuildProjectDirectory)/TestResults/coverage/</CoverletOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="coverlet.msbuild" Version="10.1.1" PrivateAssets="all" />
+    <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/CometD.NetCore.PubSub/CometD.NetCore.PubSub.csproj" />
+  </ItemGroup>
+
+</Project>

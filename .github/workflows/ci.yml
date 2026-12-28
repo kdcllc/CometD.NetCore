@@ -1,22 +1,31 @@
 # Build, test (with coverage gate), pack and publish CometD.NetCore2.
 #
+# Development model: master plus short-lived feat/* and fix/* branches.
+#   push to master  -> stable release: build, test, publish <version> to nuget.org, then create
+#                      tag v<version> and a GitHub Release whose notes are its CHANGELOG.md section.
+#   manual run      -> "Run workflow" on a feat/* or fix/* branch publishes a preview
+#                      (e.g. 2.1.1-feat-x.2) to nuget.org; no tag, no GitHub Release.
+#                      A manual run on any other branch only builds and tests.
+#   pull request    -> build, test and changelog check only; never publishes.
+# Changelog rule: master publishes only if CHANGELOG.md has a section "Version <version>" whose
+# heading does not say "(unreleased)" (checked in the build job, before anything is published).
+# Every pull request must add the released CHANGELOG.md section for the version its merge publishes,
+# and the PR check fails until it does (the check prints the version the merge will release).
+#
+# Versions are computed by GitVersion 6.x from GitVersion.yml and git history (fetch-depth: 0);
+# every package gets the same SemVer. Bump with "+semver: minor|major" in a commit message.
+#
 # Publishing uses nuget.org Trusted Publishing (OIDC); there is no long-lived API key.
 # One-time setup:
 #   1. On nuget.org, open "Trusted Publishing" and add a policy with repository owner
 #      "kdcllc", repository "CometD.NetCore", workflow file "ci.yml" (no environment).
 #   2. In GitHub, under Settings > Secrets and variables > Actions > Variables, set the
 #      repository variable NUGET_USER to the nuget.org profile name (not the email).
-#
-# Versions (VersionPrefix comes from build/settings.props):
-#   push to master -> <VersionPrefix>-preview.<run_number>  (published)
-#   tag v*         -> <VersionPrefix>, tag must match       (published)
-#   anything else  -> <VersionPrefix>-ci.<run_number>       (never published)
 name: ci
 
 on:
   push:
     branches: [master]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -30,31 +39,35 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # publish and release read the version from here so every job agrees.
+    outputs:
+      semVer: ${{ steps.gitversion.outputs.semVer }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Select version suffix
-        id: version
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/master" ]]; then
-            suffix="preview.${GITHUB_RUN_NUMBER}"
-          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/v* ]]; then
-            suffix=""
-          else
-            suffix="ci.${GITHUB_RUN_NUMBER}"
-          fi
-          echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v4
+        with:
+          versionSpec: '6.x'
 
-      - name: Verify tag matches VersionPrefix
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Compute version
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@v4
+
+      # Release gate: nothing is published from master without a finalized changelog section.
+      - name: Require released CHANGELOG.md section (master)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          SEMVER: ${{ steps.gitversion.outputs.semVer }}
         run: |
-          prefix="$(dotnet msbuild src/CometD.NetCore -getProperty:VersionPrefix)"
-          if [[ "${GITHUB_REF_NAME#v}" != "$prefix" ]]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match VersionPrefix ${prefix}"
+          if ! bash build/changelog.sh check-released "$SEMVER" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md needs a 'Version $SEMVER' section that is not '(unreleased)' before master can release"
             exit 1
           fi
 
@@ -62,7 +75,9 @@ jobs:
         run: dotnet restore CometD.NetCore.sln
 
       - name: Build and pack
-        run: dotnet build CometD.NetCore.sln -c Release --no-restore /p:VersionSuffix=${{ steps.version.outputs.suffix }}
+        env:
+          SEMVER: ${{ steps.gitversion.outputs.semVer }}
+        run: dotnet build CometD.NetCore.sln -c Release --no-restore "/p:Version=$SEMVER"
 
       # Unfiltered on purpose: the coverage gate only applies to unfiltered runs.
       - name: Test
@@ -72,7 +87,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nuget-package
-          path: src/CometD.NetCore/bin/Release/*.nupkg
+          path: src/**/bin/Release/*.nupkg
           if-no-files-found: error
 
       - name: Upload coverage report
@@ -80,15 +95,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: tests/CometD.NetCore.Tests/TestResults/coverage/
+          path: |
+            tests/CometD.NetCore.Tests/TestResults/coverage/
+            tests/CometD.NetCore.PubSub.Tests/TestResults/coverage/
           if-no-files-found: warn
 
+  # Stable versions from master pushes; previews from manual runs on feat/* or fix/*.
   publish:
     needs: build
     if: >-
       github.repository == 'kdcllc/CometD.NetCore' &&
-      github.event_name == 'push' &&
-      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+      ((github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'workflow_dispatch' &&
+      (startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/'))))
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -112,4 +131,80 @@ jobs:
           user: ${{ vars.NUGET_USER }}
 
       - name: Push to nuget.org
-        run: dotnet nuget push ./*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: find . -name '*.nupkg' -print0 | xargs -0 -n1 dotnet nuget push --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  # Master only, after a successful publish: creates tag v<semVer> and its GitHub Release.
+  release:
+    needs: [build, publish]
+    if: >-
+      github.repository == 'kdcllc/CometD.NetCore' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-package
+          path: packages
+
+      - name: Create tag and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SEMVER: ${{ needs.build.outputs.semVer }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find packages -name '*.nupkg' | sort)
+          if [[ ${#assets[@]} -eq 0 ]]; then
+            echo "::error::No .nupkg files to attach"
+            exit 1
+          fi
+          tag="v$SEMVER"
+          bash build/changelog.sh section "$SEMVER" CHANGELOG.md > release-notes.md
+          # Idempotent: on a re-run the release exists, so only refresh the assets.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --title "$tag" --notes-file release-notes.md
+          fi
+
+  # Every pull request must carry the finalized CHANGELOG.md section for the version master will
+  # release after the merge. Uses only the event payload
+  # and git history, so it works for forks (no secrets, read-only token).
+  changelog:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v4
+        with:
+          versionSpec: '6.x'
+
+      # Every merge to master releases, so every PR must carry the released CHANGELOG.md section
+      # for the version its merge will publish. The checkout is the PR merge ref
+      # (refs/pull/<n>/merge), versioned as if it were master. "+semver:" must be in a PR commit.
+      - name: Require the CHANGELOG.md section master will release
+        run: |
+          set -euo pipefail
+          git checkout -q -B master
+          next="$(env -u GITHUB_ACTIONS -u GITHUB_REF dotnet-gitversion /b master /showvariable SemVer)"
+          echo "::notice::This PR will release $next; CHANGELOG.md needs a 'Version $next' section"
+          if ! bash build/changelog.sh check-released "$next" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no released 'Version $next' section (missing or '(unreleased)')"
+            exit 1
+          fi
+          echo "Changelog check passed."

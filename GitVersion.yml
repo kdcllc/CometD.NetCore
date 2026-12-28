@@ -1,0 +1,28 @@
+# GitVersion 6.x configuration. CI computes one version for every package in the repo.
+# Development model: master plus short-lived feat/* and fix/* branches.
+#   master              -> <next stable>, e.g. 2.1.0, then 2.1.1 after tag v2.1.0  (released by CI)
+#   feat/x, fix/y       -> <next patch>-<branch>.<n>, e.g. 2.1.1-feat-x.2          (manual preview)
+#   pull requests       -> <version>-PullRequest<number>.<n>                       (never published)
+# Why ContinuousDeployment + empty label on master: in GitVersion 6 that mode gives every
+# commit a plain stable version (no prerelease number), so each push to master is the next
+# unreleased version. CI tags v<version> after publishing; once tagged, the next commit bumps
+# Patch, or Minor/Major when a commit message says "+semver: minor|major".
+# Feature branches use ContinuousDelivery: the prerelease number counts commits since the last
+# release tag, so it only ever grows on one branch for one base version (no duplicates).
+# Bump next-version only to jump to a new line before any tag for it exists.
+workflow: GitHubFlow/v1
+next-version: 2.1.0
+tag-prefix: '[vV]?'
+commit-message-incrementing: Enabled
+branches:
+  main:
+    regex: ^master$|^main$
+    mode: ContinuousDeployment
+    label: ''
+    increment: Patch
+    prevent-increment:
+      when-current-commit-tagged: true
+  unknown:
+    mode: ContinuousDelivery
+    label: '{BranchName}'
+    increment: Patch
