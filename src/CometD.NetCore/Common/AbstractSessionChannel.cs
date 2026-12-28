@@ -20,16 +20,43 @@ namespace CometD.NetCore.Common
 
         private int _subscriptionCount;
 
-        public long ReplayId { get; private set; }
+        public long ReplayId
+        {
+            get
+            {
+                if (ReplayToken.TryGetInt64(out var number))
+                {
+                    return number;
+                }
+
+                throw new InvalidOperationException(
+                    $"The replay ID '{ReplayToken}' is not numeric; use {nameof(ReplayToken)} instead.");
+            }
+        }
+
+        /// <summary>
+        /// Gets the opaque replay ID of the channel.
+        /// </summary>
+        public ReplayToken ReplayToken { get; private set; }
 
         protected AbstractSessionChannel(ChannelId id, long replayId)
+            : this(id, new ReplayToken(replayId))
         {
-            ReplayId = replayId;
-            ChannelId = id;
         }
 
         protected AbstractSessionChannel(ChannelId id, long replayId, ILogger logger)
-            : this(id, replayId)
+            : this(id, new ReplayToken(replayId), logger)
+        {
+        }
+
+        protected AbstractSessionChannel(ChannelId id, ReplayToken replayToken)
+        {
+            ReplayToken = replayToken;
+            ChannelId = id;
+        }
+
+        protected AbstractSessionChannel(ChannelId id, ReplayToken replayToken, ILogger logger)
+            : this(id, replayToken)
         {
             _logger = logger;
         }
@@ -173,6 +200,15 @@ namespace CometD.NetCore.Common
         public override string ToString()
         {
             return ChannelId.ToString();
+        }
+
+        /// <summary>
+        /// Replaces the replay ID of the channel, for example with the last one received.
+        /// </summary>
+        /// <param name="token">The replay token.</param>
+        protected internal void UpdateReplayToken(ReplayToken token)
+        {
+            ReplayToken = token;
         }
 
         protected abstract void SendSubscribe();

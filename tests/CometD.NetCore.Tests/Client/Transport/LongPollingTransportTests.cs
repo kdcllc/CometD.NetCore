@@ -99,7 +99,7 @@ namespace CometD.NetCore.Tests.Client.Transport
         }
 
         [Fact]
-        public void Send_NonAsciiContent_TruncatesBody()
+        public void Send_NonAsciiContent_ArrivesIntact()
         {
             using var server = StartServer();
             var transport = Create(server.Url);
@@ -108,11 +108,10 @@ namespace CometD.NetCore.Tests.Client.Transport
 
             Send(transport, message).Wait();
 
-            // CHARACTERIZATION: suspected bug — writes char count, not UTF-8 byte count, truncating the body
+            // FIXED (B5): the body is written as UTF-8 bytes with their byte length
             var body = Assert.Single(server.Requests).Body;
             var expected = Newtonsoft.Json.JsonConvert.SerializeObject(new[] { message });
-            Assert.Equal(expected.Length, Encoding.UTF8.GetByteCount(body));
-            Assert.ThrowsAny<Newtonsoft.Json.JsonException>(() => JArray.Parse(body));
+            Assert.Equal(expected, body);
         }
 
         [Theory]
@@ -130,7 +129,8 @@ namespace CometD.NetCore.Tests.Client.Transport
             Assert.Equal("OnException", outcome.Callback);
             Assert.Same(message, Assert.Single(outcome.Messages));
             var error = Assert.IsType<WebException>(outcome.Error);
-            Assert.Equal(status, (int)((HttpWebResponse)error.Response).StatusCode);
+            Assert.Equal(WebExceptionStatus.ProtocolError, error.Status);
+            Assert.Equal(status, (int)error.Data["StatusCode"]);
             AssertIdle(transport);
         }
 
@@ -210,7 +210,7 @@ namespace CometD.NetCore.Tests.Client.Transport
         }
 
         [Fact]
-        public void Abort_PendingRequest_ThrowsButStillReportsOnException()
+        public void Abort_PendingRequest_ReportsOnException()
         {
             using var server = StartServer();
             server.Responder = _ => new ServerReply { Delay = TimeSpan.FromSeconds(10) };
@@ -219,31 +219,39 @@ namespace CometD.NetCore.Tests.Client.Transport
             var listener = Send(transport, message);
             server.WaitForRequest(r => r.HasChannel("/meta/handshake"), TimeSpan.FromSeconds(5));
 
-            // CHARACTERIZATION: suspected bug — Abort modifies _exchanges while enumerating it and throws
-            Assert.Throws<InvalidOperationException>(() => transport.Abort());
+            // FIXED (B35): Abort does not throw while a request is in flight
+            transport.Abort();
             var outcome = listener.Wait();
 
             Assert.Equal("OnException", outcome.Callback);
             Assert.Same(message, Assert.Single(outcome.Messages));
-            Assert.IsType<WebException>(outcome.Error);
+            var error = Assert.IsType<WebException>(outcome.Error);
+            Assert.Equal(WebExceptionStatus.RequestCanceled, error.Status);
             AssertIdle(transport);
         }
 
         [Fact]
-        public void Abort_TwoPendingRequests_AbortsOnlyTheFirst()
+        public void Abort_InFlightAndQueuedRequests_AbortsAll()
         {
             using var server = StartServer();
             server.Responder = _ => new ServerReply { Delay = TimeSpan.FromSeconds(10) };
             var transport = Create(server.Url);
-            var first = Send(transport, Message("/meta/subscribe", "1"));
-            var second = Send(transport, Message("/meta/subscribe", "2"));
+            var messages = new[] { "1", "2", "3" }.Select(i => Message("/meta/subscribe", i)).ToList();
+            var listeners = messages.Select(m => Send(transport, m)).ToList();
             Eventually.True(() => server.Requests.Count == 2, "two requests in flight");
 
-            // CHARACTERIZATION: suspected bug — the exception stops the loop, leaving later requests pending
-            Assert.Throws<InvalidOperationException>(() => transport.Abort());
+            // FIXED (B35): every pending request is cancelled, the queued one included
+            transport.Abort();
 
-            Assert.Equal("OnException", first.Wait().Callback);
-            Assert.Empty(second.Outcomes);
+            for (var i = 0; i < listeners.Count; i++)
+            {
+                var outcome = listeners[i].Wait();
+                Assert.Equal("OnException", outcome.Callback);
+                Assert.Same(messages[i], Assert.Single(outcome.Messages));
+            }
+
+            AssertIdle(transport);
+            Assert.Equal(2, server.Requests.Count);
         }
 
         [Fact]

@@ -2,10 +2,10 @@
 title: "Salesforce event streaming in late 2026: CometD Streaming API vs Pub/Sub API"
 topic: salesforce-streaming-current-state
 date: 2026-12-27
-status: ingested
+status: shipped
 recheck_by: 2027-06-30
 shipped_in: []
-goals: []
+goals: [cometd-maintenance]
 supersedes: []
 memory: [20261227T233420Z-254eba5f]
 ---

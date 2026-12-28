@@ -3,11 +3,41 @@ Change Log
 
 Version 2.1.0 (unreleased)
 ---------------------------
-* Add an xUnit test suite of 305 characterization tests
+* Add an xUnit test suite: 305 characterization tests at first, extended with tests for the changes below
 * Add a coverage gate: 80% line and 70% branch
 * Replace AppVeyor with GitHub Actions CI, publishing to nuget.org with Trusted Publishing (OIDC)
 * Set `VersionPrefix` to 2.1.0
-* No library code changes
+* Target `netstandard2.0`, `net8.0` and `net10.0`; `net7.0` and `netstandard2.1` are dropped
+* Update Newtonsoft.Json to 13.0.4
+* Raise the minimum Microsoft.Extensions.Logging.Abstractions version to 8.0.x (10.0.x on `net10.0`); `netstandard2.0` consumers were on 3.1.x
+* Add `ReplayToken` for opaque replay IDs: canonical decimal text is numeric and is sent as a JSON number, anything else as a string
+* Mark the `long` `ReplayId` members and `GetChannel(string, long)` of the interfaces `[Obsolete]`; reading `ReplayId` for a non-numeric ID throws `InvalidOperationException`
+* Add `IAccessTokenProvider` and `BayeuxClient.AccessTokenProvider` to refresh the token on a `401::` handshake, connect or subscribe reply, limited by the `maxAuthRefreshAttempts` option (default 3)
+* Add opt-in `BayeuxClient.ResubscribeOnRehandshake`, which resumes from the last received replay ID
+* Replace `HttpWebRequest` with `HttpClient` in `LongPollingTransport`
+    * New constructor that takes an `HttpMessageHandler`
+    * `LongPollingTransport` implements `IDisposable`
+    * New `HttpClientTransport.SetHeader`
+    * Redirects are followed by the transport, up to 5 hops: 301, 302 and 303 re-POST the body, `Authorization` and `Cookie` headers are dropped on a host change, and https to http is not followed
+
+Breaking changes
+
+* The nested types of `LongPollingTransport` are no longer public, and `AddRequest`/`RemoveRequest` are removed
+* The transport's `WebException.Response` is `null`; the HTTP status is in `Data["StatusCode"]`
+* `OnSending` is now also called when the connection is refused
+* `ErrorExtension` wraps a `null` or non-`Exception` `exception` value in an `Exception`; `TimesyncClientExtension` ignores a `timesync` that is not an object
+
+Fixes
+
+* Client: a connect reply without advice or advice timeout no longer breaks the connect loop; `Dispose` stops the client
+* Transport: request body sent as UTF-8 with its byte length; the request timeout is honored; `Abort` cancels in-flight and queued requests without throwing; sending works without a cookie collection; cookies without a domain are sent; `null` headers are accepted; each instance keeps its own logger
+* Messages: a `null` source throws `ArgumentNullException`; a missing `replayId` reads as `-1`; `ReplayId` accepts `int` and `JValue` values; `DataAsDictionary` reads parsed JSON
+* Extensions: ack, replay and timesync tolerate a missing `ext` entry; replay sends the replay token; a parsed `timesync` is read; `ErrorExtension` handles a `null` `error`
+
+Known limits
+
+* Builds for `net8.0` and `net10.0` report SYSLIB0051 warnings for the serialization constructors
+* Tests run on `net10.0` only; the `netstandard2.0` and `net8.0` builds are not tested
 
 Version 2.0.7 (2021-04-06)
 * update dependencies

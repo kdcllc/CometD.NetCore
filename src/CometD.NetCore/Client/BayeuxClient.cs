@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Timers;
 
 using CometD.NetCore.Bayeux;
@@ -32,12 +33,29 @@ namespace CometD.NetCore.Client
         private readonly ITransportListener _publishListener;
         private readonly AutoResetEvent _stateChanged = new AutoResetEvent(false);
 
+        private readonly object _authLock = new object();
+
         private BayeuxClientState _bayeuxClientState;
         private int _stateUpdateInProgress;
+        private int _disposed;
+
+        // Token refresh state, guarded by _authLock. A non-null source means a refresh is in flight.
+        private CancellationTokenSource _refreshCancellation;
+        private BayeuxClientState _refreshWaiter;
+        private int _authAttempts;
+
+        // Counted apart: connects keep succeeding while subscribes are rejected, so they must not reset this one.
+        private int _subscribeAuthAttempts;
+        private int _maxAuthAttempts = DefaultMaxAuthRefreshAttempts;
 
         public const string BACKOFF_INCREMENT_OPTION = "backoffIncrement";
         public const string MAX_BACKOFF_OPTION = "maxBackoff";
         public const string BAYEUX_VERSION = "1.0";
+        public const string MAX_AUTH_REFRESH_ATTEMPTS_OPTION = "maxAuthRefreshAttempts";
+
+        private const int DefaultMaxAuthRefreshAttempts = 3;
+        private const string AuthErrorPrefix = "401::";
+        private const string EventField = "event";
 
         public BayeuxClient(string url, params ClientTransport[] transports)
         {
@@ -85,6 +103,17 @@ namespace CometD.NetCore.Client
             _logger = logger;
         }
 
+        /// <summary>
+        /// Gets or sets the provider used to refresh the access token when a meta reply has a <c>401::</c> error.
+        /// </summary>
+        public IAccessTokenProvider AccessTokenProvider { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether subscribed channels are re-subscribed after a rehandshake,
+        /// resuming from the last received replay ID. The default is <c>false</c>.
+        /// </summary>
+        public bool ResubscribeOnRehandshake { get; set; }
+
         public void Dispose()
         {
             Dispose(true);
@@ -93,9 +122,18 @@ namespace CometD.NetCore.Client
 
         protected virtual void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _stateChanged?.Dispose();
+                // stop the connect loop before the handles go away; the transports belong to the caller
+                if (CurrentState != State.DISCONNECTED)
+                {
+                    Abort();
+                }
+
+                lock (_stateUpdateInProgressLock)
+                {
+                    _stateChanged.Dispose();
+                }
             }
         }
 
@@ -145,6 +183,11 @@ namespace CometD.NetCore.Client
         protected override AbstractSessionChannel NewChannel(ChannelId channelId, long replayId)
         {
             return new BayeuxClientChannel(this, channelId, replayId);
+        }
+
+        protected override AbstractSessionChannel NewChannel(ChannelId channelId, ReplayToken replayToken)
+        {
+            return new BayeuxClientChannel(this, channelId, replayToken);
         }
 
         protected override ChannelId NewChannelId(string channelId)
@@ -387,7 +430,7 @@ namespace CometD.NetCore.Client
                             () => Receive(handshake));
                 }
             }
-            else
+            else if (!HandleAuthFailure(handshake))
             {
                 UpdateBayeuxClientState(
                         oldState =>
@@ -557,6 +600,18 @@ namespace CometD.NetCore.Client
 
         protected void ProcessConnect(IMutableMessage connect)
         {
+            if (connect.Successful)
+            {
+                lock (_authLock)
+                {
+                    _authAttempts = 0;
+                }
+            }
+            else if (HandleAuthFailure(connect))
+            {
+                return;
+            }
+
             UpdateBayeuxClientState(
                     oldState =>
                     {
@@ -610,6 +665,22 @@ namespace CometD.NetCore.Client
 
         protected void ProcessMessage(IMutableMessage message)
         {
+            if (ChannelFields.META_SUBSCRIBE.Equals(message.Channel))
+            {
+                if (message.Successful)
+                {
+                    lock (_authLock)
+                    {
+                        _subscribeAuthAttempts = 0;
+                    }
+                }
+                else if (HandleAuthFailure(message))
+                {
+                    return;
+                }
+            }
+
+            TrackReplayId(message);
             Receive(message);
         }
 
@@ -652,6 +723,8 @@ namespace CometD.NetCore.Client
             BackoffIncrement = ObjectConverter.ToInt64(GetOption(BACKOFF_INCREMENT_OPTION), 1000L);
 
             MaxBackoff = ObjectConverter.ToInt64(GetOption(MAX_BACKOFF_OPTION), 30000L);
+
+            _maxAuthAttempts = ObjectConverter.ToInt32(GetOption(MAX_AUTH_REFRESH_ATTEMPTS_OPTION), DefaultMaxAuthRefreshAttempts);
         }
 
         protected void Terminate()
@@ -696,28 +769,51 @@ namespace CometD.NetCore.Client
 
         private void UpdateBayeuxClientState(
             BayeuxClientStateUpdater_createDelegate create,
-            BayeuxClientStateUpdater_postCreateDelegate postCreate)
+            BayeuxClientStateUpdater_postCreateDelegate postCreate,
+            bool onlyIfUnchanged = false)
         {
             lock (_stateUpdateInProgressLock)
             {
                 ++_stateUpdateInProgress;
             }
 
-            var oldState = _bayeuxClientState;
-
-            var newState = create(oldState);
-            if (newState == null)
+            BayeuxClientState oldState;
+            BayeuxClientState newState;
+            while (true)
             {
-                throw new SystemException();
-            }
+                oldState = _bayeuxClientState;
 
-            if (!oldState.IsUpdateableTo(newState))
-            {
-                _logger?.LogDebug($"State not updateable : {oldState} -> {newState}");
-                return;
-            }
+                newState = create(oldState);
+                if (newState == null)
+                {
+                    throw new SystemException();
+                }
 
-            _bayeuxClientState = newState;
+                // the delegate asks for no change
+                if (ReferenceEquals(newState, oldState))
+                {
+                    CompleteStateUpdate();
+                    return;
+                }
+
+                if (!oldState.IsUpdateableTo(newState))
+                {
+                    _logger?.LogDebug($"State not updateable : {oldState} -> {newState}");
+                    return;
+                }
+
+                if (!onlyIfUnchanged)
+                {
+                    _bayeuxClientState = newState;
+                    break;
+                }
+
+                // another thread (a disconnect, say) may have moved on: ask again
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _bayeuxClientState, newState, oldState), oldState))
+                {
+                    break;
+                }
+            }
 
             postCreate?.Invoke();
 
@@ -728,15 +824,219 @@ namespace CometD.NetCore.Client
 
             newState.Execute();
 
-            // Notify threads waiting in waitFor()
+            CompleteStateUpdate();
+        }
+
+        // Notify threads waiting in waitFor()
+        private void CompleteStateUpdate()
+        {
             lock (_stateUpdateInProgressLock)
             {
                 --_stateUpdateInProgress;
 
-                if (_stateUpdateInProgress == 0)
+                if (_stateUpdateInProgress == 0 && _disposed == 0)
                 {
                     _stateChanged.Set();
                 }
+            }
+        }
+
+        // Returns true when the 401 reply has been dealt with here.
+        private bool HandleAuthFailure(IMutableMessage reply)
+        {
+            var provider = AccessTokenProvider;
+            if (provider == null
+                || !reply.TryGetValue(MessageFields.ERROR_FIELD, out var error)
+                || !(error is string text)
+                || !text.StartsWith(AuthErrorPrefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var state = _bayeuxClientState;
+
+            // a subscribe reply arriving while handshaking is stale: that handshake is already under way
+            if (IsDisconnected(state)
+                || (ChannelFields.META_SUBSCRIBE.Equals(reply.Channel) && IsHandshaking(state)))
+            {
+                return false;
+            }
+
+            var isSubscribe = ChannelFields.META_SUBSCRIBE.Equals(reply.Channel);
+            var exhausted = false;
+            CancellationTokenSource refresh = null;
+            lock (_authLock)
+            {
+                if (_refreshCancellation != null)
+                {
+                    // the refresh in flight also serves this failed handshake
+                    if (ChannelFields.META_HANDSHAKE.Equals(reply.Channel))
+                    {
+                        _refreshWaiter = state;
+                    }
+                }
+                else if ((isSubscribe ? _subscribeAuthAttempts : _authAttempts) >= _maxAuthAttempts)
+                {
+                    exhausted = true;
+                }
+                else
+                {
+                    if (isSubscribe)
+                    {
+                        _subscribeAuthAttempts++;
+                    }
+                    else
+                    {
+                        _authAttempts++;
+                    }
+
+                    refresh = new CancellationTokenSource();
+                    _refreshCancellation = refresh;
+                    _refreshWaiter = state;
+                }
+            }
+
+            if (exhausted)
+            {
+                _logger?.LogError($"Authentication failed after {_maxAuthAttempts} refresh attempts, disconnecting.");
+                UpdateBayeuxClientState(
+                        oldState => new DisconnectedState(this, oldState.Transport),
+                        () => Receive(reply));
+                return true;
+            }
+
+            Receive(reply);
+
+            if (refresh != null)
+            {
+                _ = Task.Run(() => RefreshAccessTokenAsync(provider, refresh));
+            }
+
+            return true;
+        }
+
+        private async Task RefreshAccessTokenAsync(IAccessTokenProvider provider, CancellationTokenSource refresh)
+        {
+            try
+            {
+                var accessToken = await provider.GetAccessTokenAsync(true, refresh.Token).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(accessToken))
+                {
+                    _logger?.LogError("The access token provider returned no value.");
+                }
+                else if (!refresh.IsCancellationRequested)
+                {
+                    foreach (var transportName in _transportRegistry.KnownTransports)
+                    {
+                        (_transportRegistry.GetTransport(transportName) as HttpClientTransport)
+                            ?.SetHeader("Authorization", "Bearer " + accessToken);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                // only the type: the exception text may carry credentials
+                _logger?.LogError($"The access token refresh failed: {e.GetType().Name}");
+            }
+
+            // A failed attempt rehandshakes too: the next 401 counts the next attempt.
+            var claimed = false;
+            BayeuxClientState waiter = null;
+            UpdateBayeuxClientState(
+                    oldState =>
+                    {
+                        lock (_authLock)
+                        {
+                            if (!claimed)
+                            {
+                                if (!ReferenceEquals(_refreshCancellation, refresh))
+                                {
+                                    return oldState;
+                                }
+
+                                _refreshCancellation = null;
+                                waiter = _refreshWaiter;
+                                claimed = true;
+                            }
+                        }
+
+                        // drop when no longer active, or when another handshake is already pending
+                        if ((!IsHandshaking(oldState) && !IsHandshook(oldState))
+                            || (IsHandshaking(oldState) && !ReferenceEquals(oldState, waiter)))
+                        {
+                            return oldState;
+                        }
+
+                        return new RehandshakingState(this, oldState.HandshakeFields, oldState.Transport, oldState.NextBackoff());
+                    },
+                    null,
+                    true);
+        }
+
+        private void CancelTokenRefresh()
+        {
+            CancellationTokenSource refresh;
+            lock (_authLock)
+            {
+                refresh = _refreshCancellation;
+                _refreshCancellation = null;
+            }
+
+            refresh?.Cancel();
+        }
+
+        // Records data.event.replayId (Salesforce) on the channel so a resubscribe can resume from it.
+        private void TrackReplayId(IMutableMessage message)
+        {
+            if (message.Channel == null
+                || message.Meta
+                || !TryGetField(message.Data, EventField, out var eventData)
+                || !TryGetField(eventData, MessageFields.REPLAY_ID_FIELD, out var replayId))
+            {
+                return;
+            }
+
+            try
+            {
+                var token = ReplayToken.FromWire(replayId);
+                (GetChannel(message.Channel) as BayeuxClientChannel)?.RecordReplayToken(token);
+            }
+            catch (ArgumentException e)
+            {
+                _logger?.LogDebug($"Ignored replay ID on {message.Channel}: {e.Message}");
+            }
+
+            // Reads a field without converting the message data that listeners receive.
+            bool TryGetField(object container, string name, out object value)
+            {
+                if (container is IDictionary<string, object> map)
+                {
+                    return map.TryGetValue(name, out value);
+                }
+
+                if (container is JObject json && json.TryGetValue(name, out var field))
+                {
+                    value = field;
+                    return true;
+                }
+
+                value = null;
+                return false;
+            }
+        }
+
+        private IEnumerable<BayeuxClientChannel> ClientChannels()
+        {
+            // ToArray copies without enumerating, so subscribing while iterating is safe
+            return Channels.ToArray().Select(c => c.Value).OfType<BayeuxClientChannel>();
+        }
+
+        private void DropSubscriptions()
+        {
+            ResetSubscriptions();
+            foreach (var channel in ClientChannels())
+            {
+                channel.ForgetSubscription();
             }
         }
 
@@ -891,31 +1191,23 @@ namespace CometD.NetCore.Client
         {
             protected BayeuxClient bayeuxClient;
 
+            private readonly object _replayLock = new object();
+            private int _subscribed;
+            private int _resubscribePending;
+
             public BayeuxClientChannel(BayeuxClient bayeuxClient, ChannelId channelId, long replayId)
                 : base(channelId, replayId)
             {
                 this.bayeuxClient = bayeuxClient;
             }
 
+            public BayeuxClientChannel(BayeuxClient bayeuxClient, ChannelId channelId, ReplayToken replayToken)
+                : base(channelId, replayToken)
+            {
+                this.bayeuxClient = bayeuxClient;
+            }
+
             public override IClientSession Session => this as IClientSession;
-
-            protected override void SendSubscribe()
-            {
-                var message = bayeuxClient.NewMessage();
-                message.Channel = ChannelFields.META_SUBSCRIBE;
-                message[MessageFields.SUBSCRIPTION_FIELD] = Id;
-                message.ReplayId = ReplayId;
-                bayeuxClient.EnqueueSend(message);
-            }
-
-            protected override void SendUnSubscribe()
-            {
-                var message = bayeuxClient.NewMessage();
-                message.Channel = ChannelFields.META_UNSUBSCRIBE;
-                message[MessageFields.SUBSCRIPTION_FIELD] = Id;
-                message.ReplayId = ReplayId;
-                bayeuxClient.EnqueueSend(message);
-            }
 
             public override void Publish(object data)
             {
@@ -930,6 +1222,60 @@ namespace CometD.NetCore.Client
                 if (messageId != null)
                 {
                     message.Id = messageId;
+                }
+
+                bayeuxClient.EnqueueSend(message);
+            }
+
+            internal void RecordReplayToken(ReplayToken token)
+            {
+                lock (_replayLock)
+                {
+                    UpdateReplayToken(token);
+                }
+            }
+
+            internal void ForgetSubscription()
+            {
+                Interlocked.Exchange(ref _subscribed, 0);
+                Interlocked.Exchange(ref _resubscribePending, 0);
+            }
+
+            internal void MarkForResubscribe()
+            {
+                Interlocked.Exchange(ref _resubscribePending, Volatile.Read(ref _subscribed));
+            }
+
+            // listeners are still attached, so only the /meta/subscribe is sent again
+            internal void Resubscribe()
+            {
+                if (Interlocked.Exchange(ref _resubscribePending, 0) == 1)
+                {
+                    SendSubscribe();
+                }
+            }
+
+            protected override void SendSubscribe()
+            {
+                Interlocked.Exchange(ref _subscribed, 1);
+                Interlocked.Exchange(ref _resubscribePending, 0);
+                SendSubscription(ChannelFields.META_SUBSCRIBE);
+            }
+
+            protected override void SendUnSubscribe()
+            {
+                ForgetSubscription();
+                SendSubscription(ChannelFields.META_UNSUBSCRIBE);
+            }
+
+            private void SendSubscription(string metaChannel)
+            {
+                var message = (DictionaryMessage)bayeuxClient.NewMessage();
+                message.Channel = metaChannel;
+                message[MessageFields.SUBSCRIPTION_FIELD] = Id;
+                lock (_replayLock)
+                {
+                    message.ReplayToken = ReplayToken;
                 }
 
                 bayeuxClient.EnqueueSend(message);
@@ -1052,6 +1398,7 @@ namespace CometD.NetCore.Client
 
             public override void Execute()
             {
+                _bayeuxClient.CancelTokenRefresh();
                 Transport.Reset();
                 _bayeuxClient.Terminate();
             }
@@ -1088,7 +1435,13 @@ namespace CometD.NetCore.Client
             public override void Enter(State oldState)
             {
                 // Always reset the subscriptions when a handshake has been requested.
-                _bayeuxClient.ResetSubscriptions();
+                _bayeuxClient.DropSubscriptions();
+
+                lock (_bayeuxClient._authLock)
+                {
+                    _bayeuxClient._authAttempts = 0;
+                    _bayeuxClient._subscribeAuthAttempts = 0;
+                }
             }
 
             public override void Execute()
@@ -1124,8 +1477,18 @@ namespace CometD.NetCore.Client
                 // Subscriptions may be queued after requested handshakes.
                 if (oldState != State.HANDSHAKING)
                 {
-                    // Reset subscriptions if not queued after initial handshake
-                    _bayeuxClient.ResetSubscriptions();
+                    if (_bayeuxClient.ResubscribeOnRehandshake)
+                    {
+                        foreach (var channel in _bayeuxClient.ClientChannels())
+                        {
+                            channel.MarkForResubscribe();
+                        }
+                    }
+                    else
+                    {
+                        // Reset subscriptions if not queued after initial handshake
+                        _bayeuxClient.DropSubscriptions();
+                    }
                 }
             }
 
@@ -1160,6 +1523,12 @@ namespace CometD.NetCore.Client
             {
                 // Send the messages that may have queued up before the handshake completed
                 _bayeuxClient.SendBatch();
+
+                foreach (var channel in _bayeuxClient.ClientChannels())
+                {
+                    channel.Resubscribe();
+                }
+
                 _bayeuxClient.ScheduleConnect(Interval, Backoff);
             }
         }
@@ -1187,7 +1556,8 @@ namespace CometD.NetCore.Client
 
             public override void Execute()
             {
-                var adviceTimeoutField = _bayeuxClient?._bayeuxClientState?.Advice[MessageFields.TIMEOUT_FIELD];
+                object adviceTimeoutField = null;
+                Advice?.TryGetValue(MessageFields.TIMEOUT_FIELD, out adviceTimeoutField);
 
                 if (!(adviceTimeoutField is null))
                 {

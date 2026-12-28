@@ -3,12 +3,16 @@
 using CometD.NetCore.Bayeux;
 using CometD.NetCore.Bayeux.Client;
 
+using Newtonsoft.Json.Linq;
+
 namespace CometD.NetCore.Client.Extension
 {
     public class ReplayExtension : IExtension
     {
         private const string EXTENSION_NAME = "replay";
 
+        // Recorded from the handshake but deliberately not consulted: the replay ext is always
+        // added to subscribe/unsubscribe, even without server support, for compatibility.
         private volatile bool _serverSupportsReplay = false;
 
         public bool Receive(IClientSession session, IMutableMessage message)
@@ -24,7 +28,9 @@ namespace CometD.NetCore.Client.Extension
             if (ChannelFields.META_HANDSHAKE.Equals(message.Channel))
             {
                 var ext = (Dictionary<string, object>)message.GetExt(false);
-                _serverSupportsReplay = ext != null && true.Equals(ext[EXTENSION_NAME]);
+                object flag = null;
+                ext?.TryGetValue(EXTENSION_NAME, out flag);
+                _serverSupportsReplay = true.Equals(flag is JValue json ? json.Value : flag);
             }
 
             return true;
@@ -40,9 +46,14 @@ namespace CometD.NetCore.Client.Extension
             if (ChannelFields.META_SUBSCRIBE.Equals(message.Channel) ||
                 ChannelFields.META_UNSUBSCRIBE.Equals(message.Channel))
             {
+                // IMutableMessage has no token member, so read the field as DictionaryMessage.ReplayToken does.
+                var token = message.TryGetValue(MessageFields.REPLAY_ID_FIELD, out var replayId)
+                    ? ReplayToken.FromWire(replayId)
+                    : ReplayToken.NewEvents;
+
                 var value = new Dictionary<string, object>
                 {
-                    { message.Subscription, message.ReplayId }
+                    { message.Subscription, token.ToWireValue() }
                 };
 
                 message.GetExt(true)[EXTENSION_NAME] = value;

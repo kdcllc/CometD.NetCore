@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Linq;
 using System.Net;
 
 using CometD.NetCore.Client.Transport;
 using CometD.NetCore.Tests.TestInfrastructure;
+
+using Microsoft.Extensions.Logging;
 
 using Xunit;
 
@@ -28,10 +31,49 @@ namespace CometD.NetCore.Tests.Client.Transport
         }
 
         [Fact]
-        public void Constructor_NullHeaders_Throws()
+        public void Constructor_NullHeaders_SendsNoCustomHeaders()
         {
-            // CHARACTERIZATION: suspected bug — a null headers collection is not tolerated by the constructor
-            Assert.Throws<ArgumentNullException>(() => new LongPollingTransport(null, null));
+            using var server = StartServer();
+
+            // FIXED (B40): a null headers collection is accepted
+            var transport = new LongPollingTransport(null, null) { Url = server.Url };
+            transport.Init();
+
+            Assert.Null(Exchange(server, transport).Headers["Authorization"]);
+        }
+
+        [Fact]
+        public void SetHeader_ReplacesExistingValue()
+        {
+            using var server = StartServer();
+            var headers = new NameValueCollection { { "Authorization", "OAuth token-1" }, { "X-Custom", "v" } };
+            var transport = Create(server.Url, headers: headers);
+            Exchange(server, transport);
+
+            transport.SetHeader("Authorization", "Bearer token-2");
+            var request = Exchange(server, transport);
+
+            Assert.Equal("Bearer token-2", request.Headers["Authorization"]);
+            Assert.Equal("v", request.Headers["X-Custom"]);
+        }
+
+        [Fact]
+        public void SetHeader_WhileSending_KeepsEveryRequestComplete()
+        {
+            using var server = StartServer();
+            var transport = Create(server.Url, headers: new NameValueCollection { { "Authorization", "t" } });
+            var listeners = Enumerable.Range(0, 20)
+                .Select(i =>
+                {
+                    var listener = Send(transport, Message("/meta/subscribe", i.ToString()));
+                    transport.SetHeader("X-Extra-" + i, "v");
+                    transport.SetHeader("Authorization", "t");
+                    return listener;
+                })
+                .ToList();
+
+            Assert.All(listeners, l => Assert.Equal("OnMessages", l.Wait().Callback));
+            Assert.All(server.Requests, r => Assert.Equal("t", r.Headers["Authorization"]));
         }
 
         [Fact]
@@ -44,6 +86,21 @@ namespace CometD.NetCore.Tests.Client.Transport
             var request = Exchange(server, transport);
 
             Assert.Equal("2", request.Headers["X-New"]);
+            Assert.Null(request.Headers["X-Old"]);
+        }
+
+        [Fact]
+        public void SetHeader_AfterNullHeaderCollection_SendsTheHeader()
+        {
+            using var server = StartServer();
+            var transport = Create(server.Url, headers: new NameValueCollection { { "X-Old", "1" } });
+            transport.SetHeaderCollection(null);
+            Assert.Null(Exchange(server, transport).Headers["X-Old"]);
+
+            transport.SetHeader("Authorization", "Bearer placeholder");
+            var request = Exchange(server, transport);
+
+            Assert.Equal("Bearer placeholder", request.Headers["Authorization"]);
             Assert.Null(request.Headers["X-Old"]);
         }
 
@@ -90,15 +147,72 @@ namespace CometD.NetCore.Tests.Client.Transport
         }
 
         [Fact]
-        public void Send_WithoutCookieCollection_Throws()
+        public void Send_WithoutCookieCollection_SendsNoCookies()
         {
             using var server = StartServer();
+            server.Responder = _ => new ServerReply { SetCookies = { "a=b; Path=/" } };
             var transport = new LongPollingTransport(null, new NameValueCollection()) { Url = server.Url };
             transport.Init();
 
-            // CHARACTERIZATION: suspected bug — Send requires SetCookieCollection to have been called
-            Assert.Throws<ArgumentNullException>(() => Send(transport, Message("/meta/handshake")));
-            Assert.Empty(server.Requests);
+            // FIXED (B6): Send works when SetCookieCollection was never called
+            Assert.Equal("OnMessages", Send(transport, Message("/meta/handshake")).Wait().Callback);
+
+            Assert.Empty(Assert.Single(server.Requests).Cookies);
+        }
+
+        [Fact]
+        public void Send_CookieWithoutDomain_IsSent()
+        {
+            using var server = StartServer();
+            var transport = Create(server.Url);
+            transport.SetCookieCollection(new CookieCollection { new Cookie("a", "1", null, null) });
+
+            // FIXED (B68): a cookie with an empty domain is sent for the request URI
+            var cookie = Assert.Single(Exchange(server, transport).Cookies);
+
+            Assert.Equal("a", cookie.Name);
+            Assert.Equal("1", cookie.Value);
+        }
+
+        [Fact]
+        public void Send_CookieForAnotherDomain_IsNotSent()
+        {
+            using var server = StartServer();
+            var transport = Create(server.Url);
+            transport.SetCookieCollection(new CookieCollection { new Cookie("other", "1", "/", "example.com") });
+
+            Assert.Empty(Exchange(server, transport).Cookies);
+        }
+
+        [Fact]
+        public void SetCookieResponseHeader_IsStoredInTheSharedCollection()
+        {
+            using var server = StartServer();
+            server.Responder = _ => new ServerReply { SetCookies = { "BAYEUX_BROWSER=xyz; Path=/", "second=2; Path=/" } };
+            var cookies = new CookieCollection();
+            var transport = Create(server.Url);
+            transport.SetCookieCollection(cookies);
+
+            Exchange(server, transport);
+
+            Assert.Equal("xyz", cookies["BAYEUX_BROWSER"]?.Value);
+            Assert.Equal("2", cookies["second"]?.Value);
+        }
+
+        [Fact]
+        public void Logger_IsPerInstance()
+        {
+            using var server = StartServer();
+            var first = new ListLogger();
+            var transport = new LongPollingTransport(null, new NameValueCollection(), first) { Url = server.Url };
+            var second = new ListLogger();
+            _ = new LongPollingTransport(null, new NameValueCollection(), second);
+
+            // FIXED (B7): a later instance does not take over the logger of an earlier one
+            Exchange(server, transport);
+
+            Assert.NotEmpty(first.Entries);
+            Assert.Empty(second.Entries);
         }
 
         private static FakeBayeuxServer StartServer()
@@ -112,6 +226,18 @@ namespace CometD.NetCore.Tests.Client.Transport
         {
             Assert.Equal("OnMessages", Send(transport, Message("/meta/handshake")).Wait().Callback);
             return server.Requests.Last();
+        }
+
+        private sealed class ListLogger : ILogger
+        {
+            public ConcurrentQueue<string> Entries { get; } = new ConcurrentQueue<string>();
+
+            public IDisposable BeginScope<TState>(TState state) => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
+                => Entries.Enqueue(formatter(state, exception));
         }
 
         private sealed class ExposedTransport : LongPollingTransport

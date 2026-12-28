@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 
 using CometD.NetCore.Bayeux;
 using CometD.NetCore.Bayeux.Client;
 using CometD.NetCore.Client;
+using CometD.NetCore.Client.Extension;
+using CometD.NetCore.Client.Transport;
 using CometD.NetCore.Tests.TestInfrastructure;
+
+using Newtonsoft.Json.Linq;
 
 using Xunit;
 
@@ -83,6 +88,40 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
             // CHARACTERIZATION: suspected bug — subscriptions are silently lost on a server-forced rehandshake
             Assert.Empty(listener.Messages);
             Assert.Equal(1, Count(transport, ChannelFields.META_SUBSCRIBE));
+        }
+
+        [Fact]
+        public void ReplayTokenChannel_SendsTheTokenOnSubscribeAndUnsubscribe()
+        {
+            var transport = new FakeClientTransport();
+            var client = Connect(transport);
+            var channel = client.GetChannel(Topic, new ReplayToken("opaque-abc"));
+
+            channel.Subscribe(new Listener());
+            channel.Unsubscribe();
+
+            Assert.Equal("opaque-abc", First(transport, ChannelFields.META_SUBSCRIBE)[MessageFields.REPLAY_ID_FIELD]);
+            Assert.Equal("opaque-abc", First(transport, ChannelFields.META_UNSUBSCRIBE)[MessageFields.REPLAY_ID_FIELD]);
+        }
+
+        [Fact]
+        public void OpaqueReplayToken_GoesOnTheWireAsString()
+        {
+            using var server = new FakeBayeuxServer();
+            server.Start();
+            var client = Track(new TestClient(server.Url, new LongPollingTransport(null, new NameValueCollection())));
+            client.AddExtension(new ReplayExtension());
+            client.Handshake();
+            Reach(client, State.CONNECTED);
+
+            client.GetChannel(Topic, new ReplayToken("opaque-abc")).Subscribe(new Listener());
+
+            var request = server.WaitForRequest(r => r.HasChannel(ChannelFields.META_SUBSCRIBE), TimeSpan.FromSeconds(5));
+            var body = JArray.Parse(request.Body)[0];
+            Assert.Equal(JTokenType.String, body["replayId"].Type);
+            Assert.Equal("opaque-abc", (string)body["replayId"]);
+            Assert.Equal(JTokenType.String, body["ext"]["replay"][Topic].Type);
+            Assert.Equal("opaque-abc", (string)body["ext"]["replay"][Topic]);
         }
 
         [Fact]

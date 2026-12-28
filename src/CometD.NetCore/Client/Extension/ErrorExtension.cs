@@ -65,13 +65,14 @@ namespace CometD.NetCore.Client.Extension
 
             if (message.ContainsKey("exception"))
             {
-                var ex = (Exception)message["exception"];
+                var value = message["exception"];
+                var ex = value as Exception ?? new Exception(value?.ToString() ?? string.Empty);
                 OnConnectionException(ex);
             }
 
             if (message.ContainsKey("error"))
             {
-                OnConnectionError(message["error"].ToString());
+                OnConnectionError(message["error"]?.ToString() ?? string.Empty);
 
                 // if (message["error"].ToString().ToLower() == "403::unknown client")
                 // {

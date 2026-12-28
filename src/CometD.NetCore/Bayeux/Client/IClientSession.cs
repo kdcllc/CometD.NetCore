@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace CometD.NetCore.Bayeux.Client
 {
@@ -56,6 +57,7 @@ namespace CometD.NetCore.Bayeux.Client
         /// </returns>
         IClientSessionChannel GetChannel(string channelName);
 
+        [Obsolete("Replay IDs are opaque. Use ReplayToken (DictionaryMessage.ReplayToken, AbstractSessionChannel.ReplayToken, AbstractClientSession.GetChannel(string, ReplayToken)).")]
         IClientSessionChannel GetChannel(string channelName, long replayId);
     }
 }
