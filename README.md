@@ -1,12 +1,11 @@
 # CometD for Salesforce Platform events
 
 [![GitHub license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://raw.githubusercontent.com/kdcllc/cometd-netcore/master/LICENSE)
-[![Build status](https://ci.appveyor.com/api/projects/status/6t0kmjpr6ckvhrxe?svg=true)](https://ci.appveyor.com/project/kdcllc/cometd-netcore)
+[![ci](https://github.com/kdcllc/CometD.NetCore/actions/workflows/ci.yml/badge.svg)](https://github.com/kdcllc/CometD.NetCore/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/v/CometD.NetCore2.svg)](https://www.nuget.org/packages?q=CometD.NetCore2)
 ![Nuget](https://img.shields.io/nuget/dt/CometD.NetCore2)
-[![feedz.io](https://img.shields.io/badge/endpoint.svg?url=https://f.feedz.io/kdcllc/kdcllc/shield/CometD.NetCore2/latest)](https://f.feedz.io/kdcllc/kdcllc/packages/CometD.NetCore2/latest/download)
 
-_Note: Pre-release packages are distributed via [feedz.io](https://f.feedz.io/kdcllc/kcllc/nuget/index.json)._
+_Note: Pre-release packages are published to [nuget.org](https://www.nuget.org/packages/CometD.NetCore2) from `master`._
 
 ## Summary
 
@@ -26,6 +25,26 @@ If you like or are using this project to learn or start your solution, please gi
 ```bash
     dotnet add package CometD.NetCore2
 ```
+
+## Running tests and coverage
+
+The xUnit tests are in `tests/CometD.NetCore.Tests` and target `net10.0`, so you need the .NET 10 SDK. They run against an in-process fake Bayeux server on `127.0.0.1` and need no Salesforce account or external network access.
+
+```bash
+    dotnet test CometD.NetCore.sln
+```
+
+An unfiltered run collects coverage of the `CometD.NetCore` assembly and fails below 80% line or 70% branch coverage. Filtered runs (`dotnet test --filter ...`) are not gated. The reports (`coverage.cobertura.xml` and `coverage.json`) are written to `tests/CometD.NetCore.Tests/TestResults/coverage/`.
+
+## CI and releases
+
+The [ci workflow](./.github/workflows/ci.yml) builds, tests and packs:
+
+- Pull requests are built and tested, not published.
+- Pushes to `master` publish `<VersionPrefix>-preview.<run_number>`.
+- `v*` tags publish the stable `<VersionPrefix>`; the tag must match `VersionPrefix` in `build/settings.props`.
+
+Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget.org policy for this repository and `ci.yml`, and the `NUGET_USER` repository variable. See the header of [ci.yml](./.github/workflows/ci.yml).
 
 ## Projects that utilize this library
 

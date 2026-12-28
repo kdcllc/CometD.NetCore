@@ -2,7 +2,7 @@
 
 	<PropertyGroup Label="Basic Settings">
 		<IsPackable>true</IsPackable>
-		<VersionPrefix>2.0.7-preview1</VersionPrefix>
+		<VersionPrefix>2.1.0</VersionPrefix>
 		<TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 		<SuppressNETCoreSdkPreviewMessage>true</SuppressNETCoreSdkPreviewMessage>
 		<NoWarn>$(NoWarn);CS1591;CS1574;CS1572</NoWarn>
