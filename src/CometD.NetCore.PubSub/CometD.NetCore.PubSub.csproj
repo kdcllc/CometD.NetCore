@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>CometD.NetCore.PubSub</RootNamespace>
+    <PackageId>CometD.NetCore2.PubSub</PackageId>
+    <Description>Community .NET client for the Salesforce Pub/Sub API (gRPC with Avro payloads). Not an official Salesforce library.</Description>
+    <PackageTags>dotnet, salesforce, pubsub, pubsub-api, grpc, avro, platform-events, change-data-capture, community</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Apache.Avro" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos/pubsub_api.proto" ProtoRoot="Protos" GrpcServices="Both" Access="Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CometD.NetCore.PubSub.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

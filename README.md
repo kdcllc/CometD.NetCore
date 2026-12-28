@@ -5,13 +5,17 @@
 [![NuGet](https://img.shields.io/nuget/v/CometD.NetCore2.svg)](https://www.nuget.org/packages?q=CometD.NetCore2)
 ![Nuget](https://img.shields.io/nuget/dt/CometD.NetCore2)
 
-_Note: Pre-release packages are published to [nuget.org](https://www.nuget.org/packages/CometD.NetCore2) from `master`._
+_Note: stable packages are published to [nuget.org](https://www.nuget.org/packages?q=CometD.NetCore2) from `master`._
 
 ## Summary
 
 This repo contains the CometD .NET Core implementation of the Java ported code.
 
-- `CometD.NetCore2` - [CometD.org](CometD.org) implementation, supports replay id.
+| Package | Targets | Description |
+| --- | --- | --- |
+| `CometD.NetCore2` | `netstandard2.0`, `net8.0`, `net10.0` | [CometD.org](https://cometd.org) Bayeux client, supports replay id. |
+| `CometD.NetCore2.PubSub` | `net8.0`, `net10.0` | Salesforce Pub/Sub API (gRPC) client. See [its README](./src/CometD.NetCore.PubSub/README.md). |
+
 - [CometD.NetCore.Salesforce project](https://github.com/kdcllc/CometD.NetCore.Salesforce) - provides with implementation of this library.
 
 [![buymeacoffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/vyve0og)
@@ -76,6 +80,16 @@ client.ResubscribeOnRehandshake = true;
 
 > **Warning:** with this on, do not also subscribe again in a handshake listener. Listeners are not de-duplicated, so the same listener is added twice and receives each event twice.
 
+## Salesforce Pub/Sub API
+
+`CometD.NetCore2.PubSub` is a separate package for the Salesforce Pub/Sub API: subscribe with `await foreach`, publish, replay ID storage and ManagedSubscribe (beta).
+
+```bash
+    dotnet add package CometD.NetCore2.PubSub
+```
+
+See the [package README](./src/CometD.NetCore.PubSub/README.md).
+
 ## Running tests and coverage
 
 The xUnit tests are in `tests/CometD.NetCore.Tests` and target `net10.0`, so you need the .NET 10 SDK. They run against an in-process fake Bayeux server on `127.0.0.1` and need no Salesforce account or external network access.
@@ -90,9 +104,12 @@ An unfiltered run collects coverage of the `CometD.NetCore` assembly and fails b
 
 The [ci workflow](./.github/workflows/ci.yml) builds, tests and packs:
 
-- Pull requests are built and tested, not published.
-- Pushes to `master` publish `<VersionPrefix>-preview.<run_number>`.
-- `v*` tags publish the stable `<VersionPrefix>`; the tag must match `VersionPrefix` in `build/settings.props`.
+- Versions come from [GitVersion](./GitVersion.yml); every package gets the same version.
+- A merge to `master` publishes a stable release: the patch is bumped, or the minor or major when a commit message says `+semver: minor` or `+semver: major`. The workflow tags `v<version>` and creates a GitHub Release whose notes are that version's section of [CHANGELOG.md](./CHANGELOG.md).
+- On a `feat/*` or `fix/*` branch, run the workflow manually (`workflow_dispatch`, "Run workflow") to publish a preview version.
+- Pull requests are built and tested, never published.
+- Every PR must add a finalized `Version <next>` section (no `(unreleased)`) to CHANGELOG.md. The PR check prints the version it expects.
+- To start a new release line, set `next-version` in `GitVersion.yml` and `VersionPrefix` in `build/settings.props` to the same version.
 
 Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget.org policy for this repository and `ci.yml`, and the `NUGET_USER` repository variable. See the header of [ci.yml](./.github/workflows/ci.yml).
 

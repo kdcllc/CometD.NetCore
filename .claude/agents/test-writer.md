@@ -1,7 +1,7 @@
 ---
 name: test-writer
 description: Coverage-obsessed test writer for CometD.NetCore2. Launch for the dedicated test task of a goal, with the list of implemented modules/functions. Writes outcome-verifying tests with all external services mocked.
-model: claude-sonnet-5-6
+model: claude-sonnet-5-5
 effort: medium
 ---
 

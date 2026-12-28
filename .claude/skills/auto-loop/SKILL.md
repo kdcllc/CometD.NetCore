@@ -78,7 +78,7 @@ the driver captures per-iteration CLI usage (`auto` resolves from the basename o
 
 `_loop/breaker.sh` (sourced by the driver) guards iterations
 against rate limits with a CLOSED/OPEN/HALF-OPEN state machine: CLOSED runs normally;
-a detected rate limit trips OPEN and falls the model down `claude-sonnet-5-6,claude-haiku-5-5`; OPEN
+a detected rate limit trips OPEN and falls the model down `claude-sonnet-5-5,claude-haiku-5-5`; OPEN
 becomes eligible for a HALF-OPEN trial after a 600s cooldown; HALF-OPEN needs exactly
 2 consecutive successes to CLOSE. Non-rate-limit failures never drive the breaker —
 only the anchored detection below does.

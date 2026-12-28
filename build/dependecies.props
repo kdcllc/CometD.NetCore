@@ -17,6 +17,18 @@
     <PackageReference Update="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
+  <ItemGroup Label="PubSub">
+    <PackageReference Update="Grpc.Net.Client" Version="2.85.0" />
+    <PackageReference Update="Google.Protobuf" Version="3.37.1" />
+    <PackageReference Update="Grpc.Tools" Version="2.86.0" />
+    <PackageReference Update="Apache.Avro" Version="1.12.2" />
+    <PackageReference Update="Grpc.AspNetCore" Version="2.85.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="PubSub Tests" Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Update="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+  </ItemGroup>
+
   <ItemGroup Label="SourceLink">
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.1.*" PrivateAssets="All" />
     <PackageReference Include="Bet.CodeAnalyzers" Version="1.0.*" PrivateAssets="All" />

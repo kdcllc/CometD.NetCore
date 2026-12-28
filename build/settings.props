@@ -2,6 +2,8 @@
 
 	<PropertyGroup Label="Basic Settings">
 		<IsPackable>true</IsPackable>
+		<!-- Local, non-CI fallback only. CI passes /p:Version computed by GitVersion (GitVersion.yml);
+		     keep this in step with next-version there. -->
 		<VersionPrefix>2.1.0</VersionPrefix>
 		<TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 		<SuppressNETCoreSdkPreviewMessage>true</SuppressNETCoreSdkPreviewMessage>

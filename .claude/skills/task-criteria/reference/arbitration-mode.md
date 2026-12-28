@@ -8,7 +8,7 @@ Arbitration also runs when the **drift trigger** fires: the cycle 2–3 verdicts
 in the orchestration log together carry ≥ 2 `[new]` items.
 Demoted `[backlog] [late]` notes count toward this total.
 
-**Model** — `claude-opus-5-6`. Per the kit's Cursor silent-fallback
+**Model** — `claude-opus-5-5`. Per the kit's Cursor silent-fallback
 caveat, the arbiter states in its verdict which model actually produced it (the harness
 may silently substitute a fallback). When the model map marks the arbiter as
 same-family, the verdict header states `same-family arbiter` so the audit trail shows

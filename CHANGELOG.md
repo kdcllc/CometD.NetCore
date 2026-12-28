@@ -1,8 +1,15 @@
 Change Log
 ===============================================================================
 
-Version 2.1.0 (unreleased)
+Version 2.1.0
 ---------------------------
+* Add the `CometD.NetCore2.PubSub` package for the Salesforce Pub/Sub API (gRPC), targeting `net8.0` and `net10.0`
+    * `GetTopicAsync` and `GetSchemaJsonAsync`
+    * `SubscribeAsync` with credit flow, replay ID storage and resume after the server closes the stream
+    * `PublishAsync`, split into requests of at most 3 MB
+    * `ManagedSubscribeAsync` (beta, `[Experimental("COMETDPUBSUB001")]`)
+* Version with GitVersion (`GitVersion.yml`)
+* New release workflow: a merge to `master` publishes a stable release with a `v<version>` tag and a GitHub Release; previews are published manually from `feat/*` and `fix/*`; PRs must add a finalized CHANGELOG.md section
 * Add an xUnit test suite: 305 characterization tests at first, extended with tests for the changes below
 * Add a coverage gate: 80% line and 70% branch
 * Replace AppVeyor with GitHub Actions CI, publishing to nuget.org with Trusted Publishing (OIDC)

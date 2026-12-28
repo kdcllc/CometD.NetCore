@@ -10,7 +10,7 @@ adversarially*), not only a list of fixes. The evaluator reviews those quoted pa
 The delta and the attempt-3 fresh package both carry `## Budget` and `## Context contract`
 (see the `dispatch-budget` skill).
 
-**Attempt 3:** Fresh `evaluator` spawn pinned to `claude-opus-5-6`, full goal
+**Attempt 3:** Fresh `evaluator` spawn pinned to `claude-opus-5-5`, full goal
 evaluation (not a delta). Attach as a review-first appendix the attempt-2 quoted passages plus every passage newly written or changed since attempt 2, quoted verbatim.
 Log the rotation; when the pin equals the frontier ID or the spawn uses `inherit`, log
 same-family / `unverified` per the model map. New attempt-3 findings with no attempt left

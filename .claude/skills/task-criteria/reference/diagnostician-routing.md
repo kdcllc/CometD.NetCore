@@ -11,7 +11,7 @@ The orchestrator applies your report per the Continuation ladder (rung 4):
   Recommendation names subtasks; **otherwise escalate** to the human with the full
   ladder history.
 - **No signature match** — the orchestrator runs **one diagnosis-driven
-  implementation** attempt: a fresh implementer on `claude-opus-5-6` executes your
+  implementation** attempt: a fresh implementer on `claude-opus-5-5` executes your
   **Rewritten Required-Fixes** list directly, then mandatory re-evaluation. That
   attempt costs one of the three post-exhaustion implementation attempts budgeted across
   rungs 4 and 6.
