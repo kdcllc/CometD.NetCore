@@ -35,17 +35,29 @@ namespace CometD.NetCore.Common
         public IClientSessionChannel GetChannel(string channelId)
         {
             // default
-            return GetChannel(channelId, -1);
+            return GetChannel(channelId, ReplayToken.NewEvents);
         }
 
         public IClientSessionChannel GetChannel(string channelId, long replayId)
+        {
+            return GetChannel(channelId, new ReplayToken(replayId));
+        }
+
+        /// <summary>
+        /// Returns the channel, creating it with the replay token if it does not exist yet.
+        /// An existing channel keeps the token it has.
+        /// </summary>
+        /// <param name="channelId">The specific or wild channel name.</param>
+        /// <param name="replayToken">The replay token for a new channel.</param>
+        /// <returns>A channel scoped by this session.</returns>
+        public IClientSessionChannel GetChannel(string channelId, ReplayToken replayToken)
         {
             Channels.TryGetValue(channelId, out var channel);
 
             if (channel == null)
             {
                 var id = NewChannelId(channelId);
-                var new_channel = NewChannel(id, replayId);
+                var new_channel = NewChannel(id, replayToken);
 
                 if (Channels.ContainsKey(channelId))
                 {
@@ -234,6 +246,23 @@ namespace CometD.NetCore.Common
         }
 
         protected abstract AbstractSessionChannel NewChannel(ChannelId channelId, long replayId);
+
+        /// <summary>
+        /// Creates a channel for a replay token. The default supports numeric tokens only.
+        /// </summary>
+        /// <param name="channelId">The channel ID.</param>
+        /// <param name="replayToken">The replay token.</param>
+        /// <returns>The new channel.</returns>
+        /// <exception cref="NotSupportedException">The token is not numeric.</exception>
+        protected virtual AbstractSessionChannel NewChannel(ChannelId channelId, ReplayToken replayToken)
+        {
+            if (replayToken.TryGetInt64(out var replayId))
+            {
+                return NewChannel(channelId, replayId);
+            }
+
+            throw new NotSupportedException("This session supports numeric replay tokens only.");
+        }
 
         protected abstract ChannelId NewChannelId(string channelId);
 

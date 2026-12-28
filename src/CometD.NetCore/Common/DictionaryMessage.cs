@@ -18,6 +18,11 @@ namespace CometD.NetCore.Common
 
         public DictionaryMessage(IDictionary<string, object> message)
         {
+            if (message == null)
+            {
+                throw new ArgumentNullException(nameof(message));
+            }
+
             foreach (var kvp in message)
             {
                 Add(kvp.Key, kvp.Value);
@@ -63,10 +68,27 @@ namespace CometD.NetCore.Common
         {
             get
             {
-                TryGetValue(MessageFields.REPLAY_ID_FIELD, out var obj);
-                return (long)obj;
+                var token = ReplayToken;
+                if (token.TryGetInt64(out var number))
+                {
+                    return number;
+                }
+
+                throw new InvalidOperationException(
+                    $"The replay ID '{token}' is not numeric; use {nameof(ReplayToken)} instead.");
             }
             set => this[MessageFields.REPLAY_ID_FIELD] = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the opaque replay ID. Returns <see cref="ReplayToken.NewEvents"/> when the message has none.
+        /// </summary>
+        public ReplayToken ReplayToken
+        {
+            get => TryGetValue(MessageFields.REPLAY_ID_FIELD, out var obj)
+                ? ReplayToken.FromWire(obj)
+                : ReplayToken.NewEvents;
+            set => this[MessageFields.REPLAY_ID_FIELD] = value.ToWireValue();
         }
 
         public ChannelId ChannelId => new ChannelId(Channel);
@@ -102,7 +124,19 @@ namespace CometD.NetCore.Common
                     this[MessageFields.DATA_FIELD] = data;
                 }
 
-                return (Dictionary<string, object>)data;
+                if (data is JObject json)
+                {
+                    data = json.ToObject<Dictionary<string, object>>();
+                    this[MessageFields.DATA_FIELD] = data;
+                }
+
+                if (data == null || data is IDictionary<string, object>)
+                {
+                    return (IDictionary<string, object>)data;
+                }
+
+                throw new InvalidCastException(
+                    $"The message data of type {data.GetType().Name} cannot be read as a dictionary.");
             }
         }
 

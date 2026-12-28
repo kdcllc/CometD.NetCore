@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace CometD.NetCore.Bayeux
@@ -21,6 +22,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         string Subscription { get; }
 
+        [Obsolete("Replay IDs are opaque. Use ReplayToken (DictionaryMessage.ReplayToken, AbstractSessionChannel.ReplayToken, AbstractClientSession.GetChannel(string, ReplayToken)).")]
         long ReplayId { get; }
 
         /// <summary> Convenience method to retrieve the {@link #CHANNEL_FIELD}.

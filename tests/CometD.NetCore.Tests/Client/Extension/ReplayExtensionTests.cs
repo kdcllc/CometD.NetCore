@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 
 using CometD.NetCore.Bayeux;
 using CometD.NetCore.Client.Extension;
 using CometD.NetCore.Tests.TestInfrastructure;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 using Xunit;
 
@@ -36,12 +40,65 @@ namespace CometD.NetCore.Tests.Client.Extension
         }
 
         [Fact]
-        public void ReceiveMeta_HandshakeExtWithoutReplayKey_Throws()
+        public void ReceiveMeta_HandshakeExtWithoutReplayKey_MeansUnsupported()
         {
+            _sut.ReceiveMeta(null, Handshake(new Dictionary<string, object> { ["replay"] = true }));
             var message = Handshake(new Dictionary<string, object> { ["ack"] = true });
 
-            // CHARACTERIZATION: suspected bug — handshake ext lacking "replay" throws instead of meaning "unsupported".
-            Assert.Throws<KeyNotFoundException>(() => _sut.ReceiveMeta(null, message));
+            // FIXED (B47): a handshake ext lacking "replay" means "unsupported" instead of throwing.
+            Assert.True(_sut.ReceiveMeta(null, message));
+            Assert.False(ServerSupportsReplay());
+        }
+
+        [Fact]
+        public void ReceiveMeta_ReplayFlagValue_OnlyBooleanTrueCounts()
+        {
+            // The support flag has no observable effect (B48), so it is read by reflection.
+            var cases = new (object Value, bool Expected)[]
+            {
+                (true, true),
+                ("true", false),
+                (new JValue(true), true),
+                (1L, false),
+                (new JValue("true"), false),
+                (null, false),
+            };
+
+            foreach (var (value, expected) in cases)
+            {
+                // Set after parsing so a JValue reaches the extension as a JValue.
+                var message = Handshake(new Dictionary<string, object>());
+                message.GetExt(false)["replay"] = value;
+                _sut.ReceiveMeta(null, message);
+                Assert.Equal(expected, ServerSupportsReplay());
+            }
+        }
+
+        [Theory]
+        [InlineData("/meta/subscribe", -1L, "{\"replay\":{\"/topic/a\":-1}}")]
+        [InlineData("/meta/subscribe", -2L, "{\"replay\":{\"/topic/a\":-2}}")]
+        [InlineData("/meta/unsubscribe", 9223372036854775807L, "{\"replay\":{\"/topic/a\":9223372036854775807}}")]
+        public void SendMeta_NumericToken_WireJsonMatchesBaseCommit(string channel, long replayId, string expected)
+        {
+            var message = Request(channel, Channel, replayId);
+
+            _sut.SendMeta(null, message);
+
+            Assert.Equal(expected, JsonConvert.SerializeObject(message.GetExt(false)));
+        }
+
+        [Theory]
+        [InlineData("/meta/subscribe")]
+        [InlineData("/meta/unsubscribe")]
+        public void SendMeta_NonNumericToken_SendsJsonString(string channel)
+        {
+            var message = Request(channel, Channel, -1L);
+            message[MessageFields.REPLAY_ID_FIELD] = "abc-007";
+
+            // FIXED (B49): the ext is built from the opaque ReplayToken, not the long ReplayId.
+            _sut.SendMeta(null, message);
+
+            Assert.Equal("{\"replay\":{\"/topic/a\":\"abc-007\"}}", JsonConvert.SerializeObject(message.GetExt(false)));
         }
 
         [Fact]
@@ -111,7 +168,7 @@ namespace CometD.NetCore.Tests.Client.Extension
         }
 
         [Fact]
-        public void SendMeta_SubscribeWithoutReplayId_Throws()
+        public void SendMeta_SubscribeWithoutReplayId_SendsNewEvents()
         {
             var message = BayeuxMessages.ToMessage(new Dictionary<string, object>
             {
@@ -119,18 +176,20 @@ namespace CometD.NetCore.Tests.Client.Extension
                 ["subscription"] = Channel,
             });
 
-            // CHARACTERIZATION: suspected bug — a subscribe without replayId fails on unboxing null.
-            Assert.Throws<NullReferenceException>(() => _sut.SendMeta(null, message));
+            // FIXED (B49): a subscribe without replayId sends -1 (fixed via B22/B23 in DictionaryMessage)
+            Assert.True(_sut.SendMeta(null, message));
+            AssertReplay(message, -1L);
         }
 
         [Fact]
-        public void SendMeta_SubscribeWithInt32ReplayId_Throws()
+        public void SendMeta_SubscribeWithInt32ReplayId_SendsNumericValue()
         {
             var message = Request(ChannelFields.META_SUBSCRIBE, Channel, -1L);
-            message[MessageFields.REPLAY_ID_FIELD] = -1;
+            message[MessageFields.REPLAY_ID_FIELD] = 42;
 
-            // CHARACTERIZATION: suspected bug — only a boxed Int64 replayId is accepted.
-            Assert.Throws<InvalidCastException>(() => _sut.SendMeta(null, message));
+            // FIXED (B49): a boxed Int32 replayId is sent (fixed via B22/B23 in DictionaryMessage)
+            Assert.True(_sut.SendMeta(null, message));
+            AssertReplay(message, 42L);
         }
 
         [Fact]
@@ -152,6 +211,11 @@ namespace CometD.NetCore.Tests.Client.Extension
             Assert.True(_sut.Receive(null, message));
             Assert.Equal(before, message.Json);
         }
+
+        private bool ServerSupportsReplay()
+            => (bool)typeof(ReplayExtension)
+                .GetField("_serverSupportsReplay", BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(_sut);
 
         private static IMutableMessage Handshake(Dictionary<string, object> ext)
         {

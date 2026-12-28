@@ -41,7 +41,9 @@ namespace CometD.NetCore.Client.Extension
             if (ChannelFields.META_HANDSHAKE.Equals(message.Channel))
             {
                 var ext = (Dictionary<string, object>)message.GetExt(false);
-                _serverSupportsAcks = ext != null && true.Equals(ext[EXT_FIELD]);
+                object supported = null;
+                ext?.TryGetValue(EXT_FIELD, out supported);
+                _serverSupportsAcks = true.Equals(supported);
             }
             else if (_serverSupportsAcks
                 && true.Equals(message[MessageFields.SUCCESSFUL_FIELD])

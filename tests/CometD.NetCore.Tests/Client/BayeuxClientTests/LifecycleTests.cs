@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 
 using CometD.NetCore.Bayeux;
 using CometD.NetCore.Client;
+using CometD.NetCore.Client.Transport;
 using CometD.NetCore.Tests.TestInfrastructure;
 
 using Xunit;
@@ -154,8 +156,9 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
             AssertQuiet(transport);
         }
 
+        // FIXED (B59) Dispose stops the client
         [Fact]
-        public void Dispose_IsIdempotent_ButDoesNotStopConnectLoop()
+        public void Dispose_StopsTheClient_AndIsIdempotent()
         {
             var transport = new FakeClientTransport();
             var client = Connect(transport);
@@ -163,12 +166,28 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
             client.Dispose();
             client.Dispose();
 
-            // CHARACTERIZATION: suspected bug — Dispose leaves the connect loop running and state changes throw
-            var after = Count(transport, ChannelFields.META_CONNECT);
-            WaitSends(transport, ChannelFields.META_CONNECT, after + 2);
-            Eventually.True(() => transport.CallbackErrors.Any(e => e is ObjectDisposedException), "disposed handle");
-            Assert.Throws<ObjectDisposedException>(() => client.Abort());
+            Assert.Equal(State.DISCONNECTED, client.Current);
+            Assert.Equal(1, transport.AbortCount);
             AssertQuiet(transport);
+            client.Abort();
+            Assert.Empty(transport.CallbackErrors);
+        }
+
+        [Fact]
+        public void Dispose_LeavesTheTransportUsableByAnotherClient()
+        {
+            using var server = new FakeBayeuxServer();
+            server.Start();
+            var transport = new LongPollingTransport(null, new NameValueCollection());
+            var first = Track(new TestClient(server.Url, transport));
+            first.Handshake();
+            Reach(first, State.CONNECTED);
+
+            first.Dispose();
+
+            var second = Track(new TestClient(server.Url, transport));
+            second.Handshake();
+            Reach(second, State.CONNECTED);
         }
 
         private static void AssertQuiet(FakeClientTransport transport)

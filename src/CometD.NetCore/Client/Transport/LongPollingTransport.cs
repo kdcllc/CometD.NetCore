@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
-using System.IO;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 using CometD.NetCore.Bayeux;
 using CometD.NetCore.Common;
@@ -16,13 +20,19 @@ using Newtonsoft.Json;
 
 namespace CometD.NetCore.Client.Transport
 {
-    public class LongPollingTransport : HttpClientTransport
+    public class LongPollingTransport : HttpClientTransport, IDisposable
     {
-        private static ILogger _logger;
+        private const int MaxRedirects = 5;
 
-        private readonly List<TransportExchange> _exchanges = new List<TransportExchange>();
-        private readonly List<LongPollingRequest> _transportQueue = new List<LongPollingRequest>();
-        private readonly HashSet<LongPollingRequest> _transmissions = new HashSet<LongPollingRequest>();
+        private readonly ILogger _logger;
+        private readonly HttpClient _client;
+
+        // false when the handler follows redirects itself, which would carry a Cookie header to another host
+        private readonly bool _sendCookies;
+
+        // Not running more than two simultaneous requests: the rest wait in the queue.
+        private readonly List<TransportExchange> _transportQueue = new List<TransportExchange>();
+        private readonly HashSet<TransportExchange> _transmissions = new HashSet<TransportExchange>();
         private readonly object _lockObject = new object();
 
         private bool _appendMessageType;
@@ -30,7 +40,7 @@ namespace CometD.NetCore.Client.Transport
         public LongPollingTransport(
             IDictionary<string, object> options,
             NameValueCollection headers)
-            : base("long-polling", options, headers)
+            : this(options, headers, (HttpMessageHandler)null, null)
         {
         }
 
@@ -38,10 +48,59 @@ namespace CometD.NetCore.Client.Transport
             IDictionary<string, object> options,
             NameValueCollection headers,
             ILogger logger)
-            : this(options, headers)
+            : this(options, headers, (HttpMessageHandler)null, logger)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LongPollingTransport"/> class that sends through <paramref name="handler"/>.
+        /// </summary>
+        /// <param name="options">The transport options.</param>
+        /// <param name="headers">Headers added to every request.</param>
+        /// <param name="handler">
+        /// The message handler; the caller keeps ownership and it is not disposed by the transport.
+        /// The transport manages cookies and follows redirects itself, so it turns off the handler's own cookie
+        /// container and automatic redirects when the handler can still be changed, and logs a warning otherwise.
+        /// A handler that keeps following redirects gets no <c>Cookie</c> header from the transport.
+        /// A handler type without these settings must not follow redirects on its own.
+        /// </param>
+        /// <param name="logger">The logger.</param>
+        public LongPollingTransport(
+            IDictionary<string, object> options,
+            NameValueCollection headers,
+            HttpMessageHandler handler,
+            ILogger logger = null)
+            : base("long-polling", options, headers)
         {
             _logger = logger;
+
+            var owned = handler == null;
+            if (owned)
+            {
+                handler = new HttpClientHandler();
+            }
+
+            _sendCookies = ConfigureHandler(handler);
+            _client = new HttpClient(handler, owned)
+            {
+                // only the per-request CancellationTokenSource bounds a request
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
         }
+
+        public override bool IsSending
+        {
+            get
+            {
+                lock (_lockObject)
+                {
+                    return _transportQueue.Count > 0 || _transmissions.Any(t => t.IsSending);
+                }
+            }
+        }
+
+        // Test seam: the delay given to the last transmitted request's CancellationTokenSource.
+        internal TimeSpan LastRequestTimeout { get; private set; }
 
         public override bool Accept(string version)
         {
@@ -52,7 +111,6 @@ namespace CometD.NetCore.Client.Transport
         {
             base.Init();
 
-            // _aborted = false;
             var uriRegex = new Regex("(^https?://(([^:/\\?#]+)(:(\\d+))?))?([^\\?#]*)(.*)?");
             var uriMatch = uriRegex.Match(Url);
             if (uriMatch.Success)
@@ -62,100 +120,40 @@ namespace CometD.NetCore.Client.Transport
             }
         }
 
+        /// <summary>
+        /// Cancels every queued and in-flight request; their listeners get <c>OnException</c>.
+        /// The transport can be used again afterwards.
+        /// </summary>
         public override void Abort()
         {
-            // _aborted = true;
+            List<TransportExchange> queued;
+            List<TransportExchange> active;
+
             lock (_lockObject)
             {
-                foreach (var exchange in _exchanges)
-                {
-                    exchange.Abort();
-                }
+                queued = _transportQueue.ToList();
+                active = _transmissions.ToList();
+                _transportQueue.Clear();
+                _transmissions.Clear();
+            }
 
-                _exchanges.Clear();
+            foreach (var exchange in active.Concat(queued))
+            {
+                exchange.Abort();
+            }
+
+            foreach (var exchange in queued)
+            {
+                _ = Task.Run(() =>
+                {
+                    Fail(exchange, CanceledError(exchange, null));
+                    exchange.Dispose();
+                });
             }
         }
 
         public override void Reset()
         {
-        }
-
-        // Fix for not running more than two simultaneous requests:
-        public class LongPollingRequest
-        {
-            public int RequestTimout;
-            public TransportExchange Exchange;
-
-            private readonly ITransportListener _listener;
-            private readonly IList<IMutableMessage> _messages;
-            private readonly HttpWebRequest _request;
-
-            public LongPollingRequest(
-                ITransportListener listener,
-                IList<IMutableMessage> messages,
-                HttpWebRequest request,
-                int requestTimeout = DEFAULT_TIMEOUT)
-            {
-                _listener = listener;
-                _messages = messages;
-                _request = request;
-                RequestTimout = requestTimeout;
-            }
-
-            public void Send()
-            {
-                try
-                {
-                    _request.BeginGetRequestStream(new AsyncCallback(GetRequestStreamCallback), Exchange);
-                }
-                catch (Exception e)
-                {
-                    Exchange.Dispose();
-                    _listener.OnException(e, ObjectConverter.ToListOfIMessage(_messages));
-                }
-            }
-        }
-
-        private void PerformNextRequest()
-        {
-            var ok = false;
-            LongPollingRequest nextRequest = null;
-
-            lock (_lockObject)
-            {
-                if (_transportQueue.Count > 0 && _transmissions.Count <= 1)
-                {
-                    ok = true;
-                    nextRequest = _transportQueue[0];
-                    _transportQueue.Remove(nextRequest);
-                    _transmissions.Add(nextRequest);
-                }
-            }
-
-            if (ok && nextRequest != null)
-            {
-                nextRequest.Send();
-            }
-        }
-
-        public void AddRequest(LongPollingRequest request)
-        {
-            lock (_lockObject)
-            {
-                _transportQueue.Add(request);
-            }
-
-            PerformNextRequest();
-        }
-
-        public void RemoveRequest(LongPollingRequest request)
-        {
-            lock (_lockObject)
-            {
-                _transmissions.Remove(request);
-            }
-
-            PerformNextRequest();
         }
 
         public override void Send(ITransportListener listener, IList<IMutableMessage> messages, int requestTimeout)
@@ -177,130 +175,173 @@ namespace CometD.NetCore.Client.Transport
                 url += type;
             }
 
-            var request = (HttpWebRequest)WebRequest.Create(url);
-            request.Method = "POST";
-            request.ContentType = "application/json;charset=UTF-8";
+            var uri = new Uri(url);
 
-            (request.CookieContainer ?? (request.CookieContainer = new CookieContainer())).Add(GetCookieCollection());
-
-            (request.Headers ?? (request.Headers = new WebHeaderCollection())).Add(GetHeaderCollection());
-            if (requestTimeout < DEFAULT_TIMEOUT)
+            long timeout = requestTimeout > 0 ? requestTimeout : DEFAULT_TIMEOUT;
+            if (timeout < DEFAULT_TIMEOUT)
             {
-                request.Timeout = requestTimeout + GetOption(MAX_NETWORK_DELAY_OPTION, 5000);
+                timeout = Math.Min(timeout + GetOption(MAX_NETWORK_DELAY_OPTION, 5000), int.MaxValue);
             }
 
             var content = JsonConvert.SerializeObject(ObjectConverter.ToListOfDictionary(messages));
 
             _logger?.LogDebug($"Send: {content}");
 
-            var longPollingRequest = new LongPollingRequest(listener, messages, request);
+            var exchange = new TransportExchange(
+                listener,
+                messages,
+                uri,
+                Encoding.UTF8.GetBytes(content),
+                TimeSpan.FromMilliseconds(timeout));
 
-            var exchange = new TransportExchange(this, listener, messages, longPollingRequest)
-            {
-                Content = content,
-                Request = request
-            };
             lock (_lockObject)
             {
-                _exchanges.Add(exchange);
+                _transportQueue.Add(exchange);
             }
 
-            longPollingRequest.Exchange = exchange;
-            AddRequest(longPollingRequest);
+            PerformNextRequest();
         }
 
-        public override bool IsSending
+        /// <summary>
+        /// Cancels pending requests and releases the underlying <see cref="HttpClient"/>.
+        /// </summary>
+        public void Dispose()
         {
-            get
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (disposing)
             {
-                lock (_lockObject)
-                {
-                    if (_transportQueue.Count > 0)
-                    {
-                        return true;
-                    }
-
-                    foreach (var transmission in _transmissions)
-                    {
-                        if (transmission.Exchange.IsSending)
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
-                }
+                Abort();
+                _client.Dispose();
             }
         }
 
-        // From http://msdn.microsoft.com/en-us/library/system.net.httpwebrequest.begingetrequeststream.aspx
-        private static void GetRequestStreamCallback(IAsyncResult asynchronousResult)
+        // null when the handler has no such setting, false when it is on and can no longer be changed
+        private static bool? TurnOff(HttpMessageHandler handler, string setting)
         {
-            var exchange = (TransportExchange)asynchronousResult.AsyncState;
+            var property = handler?.GetType().GetProperty(setting, typeof(bool));
+            if (property == null)
+            {
+                return null;
+            }
+
+            if (!(bool)property.GetValue(handler))
+            {
+                return true;
+            }
 
             try
             {
-                // End the operation
-                using (var postStream = exchange.Request.EndGetRequestStream(asynchronousResult))
-                {
-                    // Convert the string into a byte array.
-                    var byteArray = Encoding.UTF8.GetBytes(exchange.Content);
+                property.SetValue(handler, false);
+                return true;
+            }
+            catch (TargetInvocationException)
+            {
+                // the handler has already sent a request
+                return false;
+            }
+        }
 
-                    // Write to the request stream.
-                    postStream.Write(byteArray, 0, exchange.Content.Length);
-                    postStream.Close();
+        // The redirect target, or null when the response must not be followed.
+        private static Uri RedirectTarget(HttpResponseMessage response, Uri current)
+        {
+            var status = (int)response.StatusCode;
+            var location = response.Headers.Location;
+            if (location == null || !(status == 301 || status == 302 || status == 303 || status == 307 || status == 308))
+            {
+                return null;
+            }
+
+            var target = new Uri(current, location);
+            var allowed = target.Scheme == Uri.UriSchemeHttps
+                || (target.Scheme == Uri.UriSchemeHttp && current.Scheme == Uri.UriSchemeHttp);
+            return allowed ? target : null;
+        }
+
+        private static bool IsHostBound(string header)
+            => header.IndexOf("Authorization", StringComparison.OrdinalIgnoreCase) >= 0
+                || header.Equals("Cookie", StringComparison.OrdinalIgnoreCase)
+                || header.Equals("Host", StringComparison.OrdinalIgnoreCase);
+
+        private static Exception CanceledError(TransportExchange exchange, Exception inner)
+            => exchange.Aborted
+                ? new WebException("The request was aborted.", inner, WebExceptionStatus.RequestCanceled, null)
+                : new WebException("The request timed out.", inner, WebExceptionStatus.Timeout, null);
+
+        private bool ConfigureHandler(HttpMessageHandler handler)
+        {
+            while (handler is DelegatingHandler delegating)
+            {
+                handler = delegating.InnerHandler;
+            }
+
+            var redirectsOff = TurnOff(handler, "AllowAutoRedirect") ?? TurnOff(handler, "AutomaticRedirection");
+            var cookiesOff = TurnOff(handler, "UseCookies");
+            if (redirectsOff != true || cookiesOff == false)
+            {
+                _logger?.LogWarning(
+                    "The supplied HTTP handler could not be fully configured: automatic redirects off: {RedirectsOff}, handler cookies off: {CookiesOff}. Cookies are not sent through a handler that redirects on its own.",
+                    redirectsOff,
+                    cookiesOff);
+            }
+
+            return redirectsOff != false;
+        }
+
+        private void PerformNextRequest()
+        {
+            TransportExchange next;
+
+            lock (_lockObject)
+            {
+                if (_transportQueue.Count == 0 || _transmissions.Count > 1)
+                {
+                    return;
                 }
 
-                // Start the asynchronous operation to get the response
+                next = _transportQueue[0];
+                _transportQueue.RemoveAt(0);
+                _transmissions.Add(next);
+            }
+
+            _ = Task.Run(() => TransmitAsync(next));
+        }
+
+        private async Task TransmitAsync(TransportExchange exchange)
+        {
+            try
+            {
+                exchange.Token.ThrowIfCancellationRequested();
+
                 exchange.Listener.OnSending(ObjectConverter.ToListOfIMessage(exchange.Messages));
-                var result = exchange.Request.BeginGetResponse(new AsyncCallback(GetResponseCallback), exchange);
 
-                long timeout = exchange?.LongPollingRequest?.RequestTimout ?? DEFAULT_TIMEOUT;
-                ThreadPool.RegisterWaitForSingleObject(result.AsyncWaitHandle, new WaitOrTimerCallback(TimeoutCallback), exchange, timeout, true);
+                LastRequestTimeout = exchange.Timeout;
+                exchange.CancelAfterTimeout();
 
-                exchange.IsSending = false;
-            }
-            catch (Exception e)
-            {
-                exchange.Request?.Abort();
-
-                exchange.Dispose();
-                exchange.Listener.OnException(e, ObjectConverter.ToListOfIMessage(exchange.Messages));
-            }
-        }
-
-        private static void GetResponseCallback(IAsyncResult asynchronousResult)
-        {
-            var exchange = (TransportExchange)asynchronousResult.AsyncState;
-
-            try
-            {
-                // End the operation
-                string responsestring;
-                using (var response = (HttpWebResponse)exchange.Request.EndGetResponse(asynchronousResult))
+                using var response = await SendFollowingRedirectsAsync(exchange).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
                 {
-                    using (var streamResponse = response.GetResponseStream())
-                    {
-                        using var streamRead = new StreamReader(streamResponse);
-                        responsestring = streamRead.ReadToEnd();
-                    }
-
-                    _logger?.LogDebug("Received message(s).");
-
-                    if (response.Cookies != null)
-                    {
-                        foreach (Cookie cookie in response.Cookies)
-                        {
-                            exchange.AddCookie(cookie);
-                        }
-                    }
-
-                    response.Close();
+                    var status = (int)response.StatusCode;
+                    var error = new WebException(
+                        $"The remote server returned an error: ({status}) {response.ReasonPhrase}.",
+                        null,
+                        WebExceptionStatus.ProtocolError,
+                        null);
+                    error.Data["StatusCode"] = status;
+                    throw error;
                 }
+
+                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                _logger?.LogDebug("Received message(s).");
 
                 try
                 {
-                    exchange.Messages = DictionaryMessage.ParseMessages(responsestring);
+                    exchange.Messages = DictionaryMessage.ParseMessages(body);
                 }
                 catch (Exception e)
                 {
@@ -308,74 +349,209 @@ namespace CometD.NetCore.Client.Transport
                 }
 
                 exchange.Listener.OnMessages(exchange.Messages);
-                exchange.Dispose();
             }
             catch (Exception e)
             {
-                exchange.Listener.OnException(e, ObjectConverter.ToListOfIMessage(exchange.Messages));
-                exchange.Dispose();
-            }
-        }
-
-        // From http://msdn.microsoft.com/en-us/library/system.net.httpwebrequest.begingetresponse.aspx
-        // Abort the request if the timer fires.
-        private static void TimeoutCallback(object state, bool timedOut)
-        {
-            if (timedOut)
-            {
-                _logger?.LogDebug("Timeout");
-
-                var exchange = state as TransportExchange;
-
-                exchange?.Request?.Abort();
-
-                exchange?.Dispose();
-            }
-        }
-
-        public class TransportExchange
-        {
-            public string Content;
-            public HttpWebRequest Request;
-            public ITransportListener Listener;
-            public IList<IMutableMessage> Messages;
-            public LongPollingRequest LongPollingRequest;
-            public bool IsSending;
-
-            private readonly LongPollingTransport _parent;
-
-            public TransportExchange(
-                LongPollingTransport parent,
-                ITransportListener listener,
-                IList<IMutableMessage> messages,
-                LongPollingRequest _lprequest)
-            {
-                _parent = parent;
-                Listener = listener;
-                Messages = messages;
-                Request = null;
-                LongPollingRequest = _lprequest;
-                IsSending = true;
-            }
-
-            public void AddCookie(Cookie cookie)
-            {
-                _parent.AddCookie(cookie);
-            }
-
-            public void Dispose()
-            {
-                _parent.RemoveRequest(LongPollingRequest);
-                lock (_parent)
+                var error = e;
+                if (exchange.Token.IsCancellationRequested)
                 {
-                    _parent._exchanges.Remove(this);
+                    _logger?.LogDebug(exchange.Aborted ? "Aborted" : "Timeout");
+                    error = CanceledError(exchange, e);
+                }
+                else if (e is HttpRequestException)
+                {
+                    var status = e.InnerException is SocketException
+                        ? WebExceptionStatus.ConnectFailure
+                        : WebExceptionStatus.UnknownError;
+                    error = new WebException(e.Message, e, status, null);
+                }
+
+                // cancellation can resume inline on the thread calling Abort; report from the pool instead
+                await Task.Yield();
+                Fail(exchange, error);
+            }
+            finally
+            {
+                lock (_lockObject)
+                {
+                    _transmissions.Remove(exchange);
+                }
+
+                exchange.Dispose();
+                PerformNextRequest();
+            }
+        }
+
+        // Redirects keep POST and the body for every status (301/302/303 too), because a Bayeux request is only valid as a POST.
+        private async Task<HttpResponseMessage> SendFollowingRedirectsAsync(TransportExchange exchange)
+        {
+            var uri = exchange.Uri;
+            for (var hops = 0; ; hops++)
+            {
+                using var request = CreateRequest(exchange, uri);
+                var pending = _client.SendAsync(request, HttpCompletionOption.ResponseContentRead, exchange.Token);
+                exchange.IsSending = false;
+
+                var response = await pending.ConfigureAwait(false);
+                var next = hops < MaxRedirects ? RedirectTarget(response, uri) : null;
+                if (next != null || response.IsSuccessStatusCode)
+                {
+                    StoreCookies(response, uri);
+                }
+
+                if (next == null)
+                {
+                    return response;
+                }
+
+                response.Dispose();
+                uri = next;
+            }
+        }
+
+        private void Fail(TransportExchange exchange, Exception error)
+        {
+            try
+            {
+                exchange.Listener.OnException(error, ObjectConverter.ToListOfIMessage(exchange.Messages));
+            }
+            catch (Exception e)
+            {
+                _logger?.LogError($"The transport listener failed: {e}");
+            }
+        }
+
+        private HttpRequestMessage CreateRequest(TransportExchange exchange, Uri uri)
+        {
+            var content = new ByteArrayContent(exchange.Content);
+            content.Headers.TryAddWithoutValidation("Content-Type", "application/json;charset=UTF-8");
+
+            var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = content };
+
+            var sameHost = string.Equals(uri.Host, exchange.Uri.Host, StringComparison.OrdinalIgnoreCase);
+            foreach (var header in SnapshotHeaders())
+            {
+                if ((!sameHost && IsHostBound(header.Key))
+                    || (!_sendCookies && header.Key.Equals("Cookie", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                if (!request.Headers.TryAddWithoutValidation(header.Key, header.Value))
+                {
+                    // entity headers belong to the content
+                    content.Headers.Remove(header.Key);
+                    content.Headers.TryAddWithoutValidation(header.Key, header.Value);
                 }
             }
 
+            var cookies = _sendCookies ? CookieHeader(uri, exchange.Uri) : string.Empty;
+            if (cookies.Length > 0)
+            {
+                request.Headers.TryAddWithoutValidation("Cookie", cookies);
+            }
+
+            return request;
+        }
+
+        // CookieContainer applies the domain, path, expiry and secure rules for the request URI.
+        private string CookieHeader(Uri uri, Uri origin)
+        {
+            var container = new CookieContainer();
+            foreach (var cookie in SnapshotCookies())
+            {
+                if (string.IsNullOrEmpty(cookie.Domain))
+                {
+                    // a cookie set by name only belongs to the originally requested host
+                    container.Add(origin, new Cookie(cookie.Name, cookie.Value, "/") { Expires = cookie.Expires });
+                }
+                else
+                {
+                    container.Add(cookie);
+                }
+            }
+
+            return container.GetCookieHeader(uri);
+        }
+
+        private void StoreCookies(HttpResponseMessage response, Uri requestUri)
+        {
+            if (!response.Headers.TryGetValues("Set-Cookie", out var values))
+            {
+                return;
+            }
+
+            var uri = response.RequestMessage?.RequestUri ?? requestUri;
+            var container = new CookieContainer();
+            foreach (var value in values)
+            {
+                try
+                {
+                    container.SetCookies(uri, value);
+                }
+                catch (CookieException e)
+                {
+                    _logger?.LogDebug($"Ignored an invalid cookie: {e.Message}");
+                }
+            }
+
+            foreach (Cookie cookie in container.GetCookies(uri))
+            {
+                AddCookie(cookie);
+            }
+        }
+
+        private sealed class TransportExchange : IDisposable
+        {
+            private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
+
+            public TransportExchange(
+                ITransportListener listener,
+                IList<IMutableMessage> messages,
+                Uri uri,
+                byte[] content,
+                TimeSpan timeout)
+            {
+                Listener = listener;
+                Messages = messages;
+                Uri = uri;
+                Content = content;
+                Timeout = timeout;
+                Token = _cancellation.Token;
+            }
+
+            public ITransportListener Listener { get; }
+
+            public IList<IMutableMessage> Messages { get; set; }
+
+            public Uri Uri { get; }
+
+            public byte[] Content { get; }
+
+            public TimeSpan Timeout { get; }
+
+            public CancellationToken Token { get; }
+
+            public bool Aborted { get; private set; }
+
+            public bool IsSending { get; set; } = true;
+
+            public void CancelAfterTimeout() => _cancellation.CancelAfter(Timeout);
+
             public void Abort()
             {
-                Request?.Abort();
+                Aborted = true;
+                try
+                {
+                    _cancellation.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the request completed while it was being aborted
+                }
             }
+
+            public void Dispose() => _cancellation.Dispose();
         }
     }
 }

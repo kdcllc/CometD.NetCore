@@ -14,6 +14,13 @@
       "source": "github/awesome-copilot",
       "sourceType": "github"
     },
+    "csharp-docs": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "1ee3057e274d274947dbaebc25c48d692ba05c7318cbbb02eb7e03bea07179c4",
+      "skillPath": "skills/csharp-docs/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
     "csharp-xunit": {
       "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
       "computedHash": "0b2a4fec896ffd99ee11fc47417705ad23e59575c1f67aa411abf3614743611e",
@@ -28,11 +35,46 @@
       "source": "github/awesome-copilot",
       "sourceType": "github"
     },
+    "dotnet-design-pattern-review": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "8e89f460772cab69a3fc66afb2a46ad58cef5259254d84eefc1b696ef1d04b1e",
+      "skillPath": "skills/dotnet-design-pattern-review/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
     "dotnet-upgrade": {
       "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
       "computedHash": "750f8bf775744aeb5ac1a147f85b74ce8abf901216bf068724a4d30b22379021",
       "skillPath": "skills/dotnet-upgrade/SKILL.md",
       "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
+    "github-actions-templates": {
+      "commit": "6bd882757248cbe78282d8625b61fec169bf3045",
+      "computedHash": "3f572fc61fbe7f75e7b943e1a7c1453575675d3e2c924a3b53134a73dc81dda4",
+      "skillPath": "plugins/cicd-automation/skills/github-actions-templates/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "migrate-xunit-to-xunit-v3": {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "computedHash": "252ffdc346027b0131d8658bbc226f7f20f1511f31766aa1328642da33eb3256",
+      "skillPath": "plugins/dotnet-test-migration/skills/migrate-xunit-to-xunit-v3/SKILL.md",
+      "source": "dotnet/skills",
+      "sourceType": "github"
+    },
+    "nuget-manager": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "1ebd2bb55e1634c535734f81163277f6b342a5b7d7cd0222fd4788d602167af1",
+      "skillPath": "skills/nuget-manager/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
+    "nuget-trusted-publishing": {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "computedHash": "3bba233958f78cde42d224c0729056786485c7cdd7bab99ecab3db1c8a82ef8d",
+      "skillPath": "plugins/dotnet-advanced/skills/nuget-trusted-publishing/SKILL.md",
+      "source": "dotnet/skills",
       "sourceType": "github"
     }
   },

@@ -9,7 +9,8 @@ files only. Material amendments re-run pre-flight and the full Phase 3 evaluatio
 It produces **no score or verdict** and **never replaces** the evaluator.
 
 - Target frameworks in `src/CometD.NetCore/CometD.NetCore.csproj` still compile (`dotnet build CometD.NetCore.sln -c Release`) before attempt 1; record the existing SYSLIB0014 warning as pre-existing.
-- If a task's criteria name `tests/CometD.NetCore.Tests`, confirm a task in the goal creates it (with solution membership) when it does not yet exist.
+- Record the current coverage totals from an unfiltered `dotnet test CometD.NetCore.sln -c Release --no-build` (gate: 80% line / 70% branch) so a task that drops coverage is caught before CI.
+- A task that edits `.github/workflows/ci.yml` must keep the unfiltered test step (the coverage gate depends on it) and the publish job's Trusted Publishing (OIDC) login — no API-key secrets.
 
 ## Checks (stack-agnostic)
 

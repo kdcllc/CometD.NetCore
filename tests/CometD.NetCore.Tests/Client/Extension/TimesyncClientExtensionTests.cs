@@ -99,26 +99,33 @@ namespace CometD.NetCore.Tests.Client.Extension
         }
 
         [Fact]
-        public void ReceiveMeta_ExtWithoutTimesyncKey_Throws()
+        public void ReceiveMeta_ExtWithoutTimesyncKey_IsIgnored()
         {
             var message = Connect();
             message.GetExt(true)["replay"] = true;
 
-            // CHARACTERIZATION: suspected bug — any ext lacking "timesync" throws.
-            Assert.Throws<KeyNotFoundException>(() => _sut.ReceiveMeta(null, message));
+            // FIXED (B51): an ext lacking "timesync" is ignored.
+            Assert.True(_sut.ReceiveMeta(null, message));
+            Assert.Equal(0, _sut.Lag);
+            Assert.Equal(0, _sut.Offset);
         }
 
         [Fact]
-        public void ReceiveMeta_WireShapedTimesync_Throws()
+        public void ReceiveMeta_WireShapedTimesync_UpdatesLagAndOffset()
         {
+            var tc = LocalNowMs() - 1000;
             var reply = BayeuxMessages.ConnectSuccess();
             reply["ext"] = new Dictionary<string, object>
             {
-                ["timesync"] = new Dictionary<string, object> { ["tc"] = 1L, ["ts"] = 2L, ["p"] = 0 },
+                ["timesync"] = new Dictionary<string, object> { ["tc"] = tc, ["ts"] = tc + 5000, ["p"] = 200 },
             };
+            var message = BayeuxMessages.ToMessage(reply);
+            Assert.IsType<JObject>(message.GetExt(false)["timesync"]);
 
-            // CHARACTERIZATION: suspected bug — a parsed (JObject) timesync from the server cannot be cast.
-            Assert.Throws<InvalidCastException>(() => _sut.ReceiveMeta(null, BayeuxMessages.ToMessage(reply)));
+            // FIXED (B52): a parsed (JObject) timesync is read like a dictionary.
+            Assert.True(_sut.ReceiveMeta(null, message));
+            Assert.True(_sut.Lag >= 400);
+            Assert.Equal(5000, _sut.Offset + _sut.Lag);
         }
 
         [Fact]

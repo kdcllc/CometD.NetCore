@@ -25,16 +25,7 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
         {
             foreach (var client in _clients)
             {
-                try
-                {
-                    client.Abort();
-                }
-                catch (InvalidOperationException)
-                {
-                    // CHARACTERIZATION: suspected bug — state changes on a disposed client throw ObjectDisposedException,
-                    // and LongPollingTransport.Abort can throw "Collection was modified" with requests in flight
-                }
-
+                client.Abort();
                 client.Dispose();
             }
 

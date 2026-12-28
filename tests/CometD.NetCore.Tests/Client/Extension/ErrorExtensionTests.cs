@@ -78,25 +78,30 @@ namespace CometD.NetCore.Tests.Client.Extension
             Assert.Single(_exceptions);
         }
 
-        [Fact]
-        public void ReceiveMeta_NonExceptionExceptionEntry_Throws()
+        [Theory]
+        [InlineData("serialized", "serialized")]
+        [InlineData(42, "42")]
+        [InlineData(null, "")]
+        public void ReceiveMeta_NonExceptionExceptionEntry_WrapsItAndRaisesError(object value, string expected)
         {
             var message = BayeuxMessages.ToMessage(BayeuxMessages.ConnectFailure("e"));
-            message["exception"] = "serialized";
+            message["exception"] = value;
 
-            // CHARACTERIZATION: suspected bug — a non-Exception "exception" value throws and hides the error.
-            Assert.Throws<InvalidCastException>(() => _sut.ReceiveMeta(null, message));
-            Assert.Empty(_errors);
+            // FIXED (B55): a non-Exception "exception" value is wrapped and the error is still raised.
+            Assert.True(_sut.ReceiveMeta(null, message));
+            Assert.Equal(expected, Assert.IsType<Exception>(Assert.Single(_exceptions)).Message);
+            Assert.Equal("e", Assert.Single(_errors));
         }
 
         [Fact]
-        public void ReceiveMeta_NullError_Throws()
+        public void ReceiveMeta_NullError_RaisesEmptyConnectionError()
         {
             var message = BayeuxMessages.ToMessage(BayeuxMessages.ConnectFailure("e"));
             message["error"] = null;
 
-            // CHARACTERIZATION: suspected bug — a null error value is dereferenced.
-            Assert.Throws<NullReferenceException>(() => _sut.ReceiveMeta(null, message));
+            // FIXED (B56): a null error value raises ConnectionError with an empty string.
+            Assert.True(_sut.ReceiveMeta(null, message));
+            Assert.Equal(string.Empty, Assert.Single(_errors));
         }
 
         [Fact]

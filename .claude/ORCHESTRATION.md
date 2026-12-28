@@ -3,8 +3,8 @@
 A guide to how the feature and research orchestration system works for **CometD.NetCore2**,
 including subagent delegation, evaluation cycles, and retry mechanisms.
 
-> **Stack note:** C# class library (`src/CometD.NetCore`, NuGet package `CometD.NetCore2`, root namespace `CometD.NetCore2`) porting the Java CometD client: a Bayeux protocol client over HTTP long-polling, used mainly for Salesforce Platform Events / Streaming API. Targets netstandard2.0, netstandard2.1 and net7.0; dependencies are Newtonsoft.Json and Microsoft.Extensions.Logging.Abstractions. Shared MSBuild settings live in `Directory.Build.props`/`.targets` and `build/*.props` (versions, analyzers Bet.CodeAnalyzers + Bet.EditorConfig, SourceLink, GeneratePackageOnBuild). Build with the .NET SDK (`dotnet build CometD.NetCore.sln`); CI is AppVeyor (`appveyor.yml`), which builds and publishes the NuGet package from master.
-> The only code lane is the library under `src/CometD.NetCore/` (Bayeux contracts → common/internal → transport → extensions → BayeuxClient); tests are planned under `tests/CometD.NetCore.Tests` (xUnit). Code analyzers run during `dotnet build` — there is no separate lint or type-check step. The domain reference is `docs/bayeux-protocol.md` (to be written from the Bayeux spec at https://docs.cometd.org), with README.md for consumer setup (Salesforce).
+> **Stack note:** C# class library (`src/CometD.NetCore`, NuGet package `CometD.NetCore2`, root namespace `CometD.NetCore2`) porting the Java CometD client: a Bayeux protocol client over HTTP long-polling, used mainly for Salesforce Platform Events / Streaming API. Targets netstandard2.0, netstandard2.1 and net7.0; dependencies are Newtonsoft.Json and Microsoft.Extensions.Logging.Abstractions. Shared MSBuild settings live in `Directory.Build.props`/`.targets` and `build/*.props` (versions, analyzers Bet.CodeAnalyzers + Bet.EditorConfig, SourceLink, GeneratePackageOnBuild). Tests are xUnit in `tests/CometD.NetCore.Tests` (net10.0) with a coverlet coverage gate. CI is GitHub Actions (`.github/workflows/ci.yml`, .NET SDK 10.0.x): restore, Release build + pack, unfiltered `dotnet test` (coverage gate), upload package and coverage artifacts; pushes to master (`-preview.N`) and `v*` tags (tag must equal `VersionPrefix`) publish to nuget.org via Trusted Publishing (OIDC).
+> The only code lane is the library under `src/CometD.NetCore/` (Bayeux contracts → common/internal → transport → extensions → BayeuxClient); tests live in `tests/CometD.NetCore.Tests` (xUnit, net10.0, coverlet gate 80% line / 70% branch on unfiltered runs). Code analyzers run during `dotnet build` — there is no separate lint or type-check step. CI is GitHub Actions (`.github/workflows/ci.yml`). The domain reference is `docs/bayeux-protocol.md`, with README.md for consumer setup (Salesforce).
 
 
 ---
@@ -163,6 +163,16 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 | `dispatch-budget` | Reference | Read before every spawn: tier/scaffold, `## Budget`, `## Context contract` |
 | `align-docs` | Coordinator | Phase 6: evaluator-gated sync of all docs to shipped code (docs-only) |
 | `ship-pr` | Delivery | Phase 7: draft + create the PR/MR on the project's forge, or hand over (approval-gated) |
+| `dotnet-best-practices` | Supporting | .NET/C# best-practice review for library code (`github/awesome-copilot`) |
+| `csharp-async` | Supporting | C# async/await guidance for transports and the client loop (`github/awesome-copilot`) |
+| `csharp-xunit` | Supporting | xUnit test conventions, data-driven tests (`github/awesome-copilot`) |
+| `dotnet-upgrade` | Supporting | .NET framework/SDK upgrade analysis (`github/awesome-copilot`) |
+| `csharp-docs` | Supporting | XML doc comments for public C# types and members (`github/awesome-copilot`) |
+| `dotnet-design-pattern-review` | Supporting | Design-pattern review of C#/.NET code (`github/awesome-copilot`) |
+| `migrate-xunit-to-xunit-v3` | Supporting | Migrate the test project from xUnit v2 to xunit.v3 (`dotnet/skills`) |
+| `nuget-manager` | Supporting | Add/remove/update NuGet packages via the `dotnet` CLI (`github/awesome-copilot`) |
+| `nuget-trusted-publishing` | Supporting | nuget.org Trusted Publishing (OIDC) from GitHub Actions (`dotnet/skills`) |
+| `github-actions-templates` | Supporting | GitHub Actions workflow patterns (`wshobson/agents`) |
 
 > `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, and `auto-loop` set `disable-model-invocation: true` — they load via
@@ -481,7 +491,7 @@ The human-approval invariant (draft → user approves → create/hand over) hold
 ### Execution Order for CometD.NetCore2
 
 ```
-SEQUENTIAL: Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, appveyor.yml, README, CHANGELOG)
+SEQUENTIAL: Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, .github/workflows/ci.yml, README, CHANGELOG)
                 │
                 ▼ (implementation complete)
                 │
@@ -1056,15 +1066,17 @@ Scoped-rule delivery to subagents varies by harness; in a Claude Code field obse
 | `CHANGELOG.md` | Release notes per version | Any user-visible change |
 | `build/settings.props`, `build/dependecies.props` | Package version, analyzer and dependency pins | Tasks changing dependencies, target frameworks or versioning |
 | `.editorconfig` | Code style enforced by analyzers at build | Every task that writes C# |
+| `.github/workflows/ci.yml` | CI: build, pack, unfiltered coverage-gated test, nuget.org Trusted Publishing on master/tags | Tasks changing build, test, versioning or release |
 
 ### Quality Checks
 
 | Build (all target frameworks; analyzers run here) | `dotnet build CometD.NetCore.sln -c Release` |
 | Package | `dotnet pack src/CometD.NetCore -c Release` |
+| Coverage gate (unfiltered tests) | `dotnet test CometD.NetCore.sln -c Release --no-build` |
 
 | Step | Command |
 |------|---------|
-| Tests (rung 3 — full suites, cycle end only) | dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln |
+| Tests (rung 3 — full suites, cycle end only) | dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build |
 
 Don't invent commands for tools that aren't configured. Tests must mock all external
 service/network access. Do not run rung 3 during Phase 4 tasks or TDD loops — except
@@ -1097,7 +1109,7 @@ dotnet restore CometD.NetCore.sln
 **Tests** (staged ladder — see `test-ladder`):
 ```bash
 dotnet test tests/CometD.NetCore.Tests --filter "FullyQualifiedName~<pattern>"     # rungs 1–2, during Phase 4 / TDD loops
-dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln         # rung 3 — cycle end only
+dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build         # rung 3 — cycle end only
 ```
 
 **Orchestration log** (orchestrator runs these inline; Windows outside Git Bash: `_kit\log-spawn.cmd` — Git for Windows required):

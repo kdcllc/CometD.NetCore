@@ -5,6 +5,8 @@ using CometD.NetCore.Bayeux;
 using CometD.NetCore.Bayeux.Client;
 using CometD.NetCore.Common;
 
+using Newtonsoft.Json.Linq;
+
 namespace CometD.NetCore.Client.Extension
 {
     public class TimesyncClientExtension : IExtension
@@ -23,9 +25,12 @@ namespace CometD.NetCore.Client.Extension
         public bool ReceiveMeta(IClientSession session, IMutableMessage message)
         {
             var ext = (Dictionary<string, object>)message.GetExt(false);
-            if (ext != null)
+            if (ext != null && ext.TryGetValue("timesync", out var timesync))
             {
-                var sync = (Dictionary<string, object>)ext["timesync"];
+                // A timesync parsed off the wire is a JObject.
+                var sync = timesync is JObject json
+                    ? json.ToObject<Dictionary<string, object>>()
+                    : timesync as Dictionary<string, object>;
                 if (sync != null)
                 {
                     var now = (DateTime.Now.Ticks - 621355968000000000) / 10000;

@@ -19,9 +19,9 @@ test is a failed task.
 - **Assert outcomes.** A test must fail if the behavior regresses. Asserting "no
   exception was raised" or mocking the unit under test itself are auto-fails.
 - **Mock all external services.** No test may hit the network or a live service.
-mock at the transport boundary: substitute a fake `ClientTransport` (subclass with scripted `Send` responses through `ITransportListener`) or an in-process fake Bayeux endpoint for `LongPollingTransport` — never call Salesforce or any live CometD server. No fixtures exist yet; create shared builders for Bayeux messages (`DictionaryMessage`) in the test project.
+mock at the transport boundary: use the shared fixtures in `tests/CometD.NetCore.Tests/TestInfrastructure/` — `FakeClientTransport` (scripted `TransportReply`s through `ITransportListener`, `SendRecord` capture), `FakeBayeuxServer` (in-process endpoint for `LongPollingTransport`, `ServerReply`/`RecordedRequest`), `BayeuxMessages` builders, `RecordingListener` and `Eventually` for async assertions — never call Salesforce or any live CometD server. Extend these fixtures instead of creating new ones.
 - **Follow the project's test conventions.** Read existing tests first and match their
-  structure, naming, and fixture usage. Test framework(s): xUnit (planned project tests/CometD.NetCore.Tests; created by the first feature that adds tests).
+  structure, naming, and fixture usage. Test framework(s): xUnit 2.9 (tests/CometD.NetCore.Tests, net10.0) with coverlet.msbuild — unfiltered runs fail below 80% line / 70% branch total coverage; filtered runs are not gated.
 - **Use the file-read tool.** Where your harness has a file-read tool, read files with it rather than `cat`/`head`/`sed` through the shell (running a criterion's or test's command is still fine); at least one harness loads path-scoped rules only on file-read tool reads.
 - **Rules before placement.** Before creating or moving a file, read every path-scoped rule file in "Files to Read" whose globs match it; if no listed rule covers an area where you create files, say so in your report.
 - **Run what you write.** Climb rungs 1–2 of the `test-ladder` skill only

@@ -194,6 +194,54 @@ namespace CometD.NetCore.Tests.Common
             Assert.Throws<ArgumentNullException>(() => channel.SetAttribute(null, 1));
         }
 
+        [Fact]
+        public void LongConstructors_MapToNumericToken()
+        {
+            var plain = new TestChannel(new ChannelId("/a"), 5);
+            var logged = new TestChannel(new ChannelId("/a"), 6, new CapturingLogger());
+
+            Assert.Equal(new ReplayToken(5L), plain.ReplayToken);
+            Assert.Equal(new ReplayToken(6L), logged.ReplayToken);
+        }
+
+        [Fact]
+        public void TokenConstructor_Text_KeepsTokenAndLongReplayIdThrows()
+        {
+            var channel = new TestChannel(new ChannelId("/a"), new ReplayToken("abc"));
+
+            Assert.Equal("abc", channel.ReplayToken.Value);
+            Assert.Equal("/a", channel.Id);
+            var error = Assert.Throws<InvalidOperationException>(() => channel.ReplayId);
+            Assert.Contains("ReplayToken", error.Message);
+        }
+
+        [Fact]
+        public void TokenConstructor_WithLogger_LogsListenerErrors()
+        {
+            var logger = new CapturingLogger();
+            var channel = new TestChannel(new ChannelId("/a"), new ReplayToken("abc"), logger);
+            channel.AddListener(new Listener { Throw = true });
+
+            channel.NotifyMessageListeners(Message("data"));
+
+            Assert.Equal("abc", channel.ReplayToken.Value);
+            Assert.Single(logger.Errors);
+        }
+
+        [Fact]
+        public void UpdateReplayToken_ReplacesToken()
+        {
+            var channel = Create();
+
+            channel.UpdateReplayTokenForTest(new ReplayToken(99L));
+
+            Assert.Equal(99L, channel.ReplayId);
+
+            channel.UpdateReplayTokenForTest(new ReplayToken("next"));
+
+            Assert.Equal("next", channel.ReplayToken.Value);
+        }
+
         private static TestChannel Create() => new TestChannel(new ChannelId("/a"), 0);
 
         private static DictionaryMessage Message(object data) => new DictionaryMessage { Channel = "/a", Data = data };
@@ -210,6 +258,16 @@ namespace CometD.NetCore.Tests.Common
             {
             }
 
+            public TestChannel(ChannelId id, ReplayToken replayToken)
+                : base(id, replayToken)
+            {
+            }
+
+            public TestChannel(ChannelId id, ReplayToken replayToken, ILogger logger)
+                : base(id, replayToken, logger)
+            {
+            }
+
             public int SubscribeCount { get; private set; }
 
             public int UnsubscribeCount { get; private set; }
@@ -223,6 +281,8 @@ namespace CometD.NetCore.Tests.Common
             public override void Publish(object param1, string param2)
             {
             }
+
+            public void UpdateReplayTokenForTest(ReplayToken token) => UpdateReplayToken(token);
 
             protected override void SendSubscribe() => SubscribeCount++;
 

@@ -163,22 +163,25 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
             Assert.InRange(t[5] - t[4], 120, 280);
         }
 
-        [Fact]
-        public void ConnectReply_WithoutAnyAdvice_StopsTheLoop()
+        // FIXED (B16) a connect reply with no advice, or advice without timeout, no longer throws
+        // FIXED (B64) the connect loop goes on after such a reply
+        // FIXED (B84) also when neither this reply nor an earlier one carried advice
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ConnectReply_WithoutAdviceTimeout_KeepsTheLoopRunning(bool withAdvice)
         {
             var transport = new FakeClientTransport();
             transport.Responder = r => On(r, ChannelFields.META_CONNECT)
-                ? TransportReply.With(BayeuxMessages.ConnectSuccess())
+                ? TransportReply.With(BayeuxMessages.ConnectSuccess(advice: withAdvice ? BayeuxMessages.Advice("retry") : null))
                 : null;
             var client = Create(transport);
 
             client.Handshake();
 
-            // CHARACTERIZATION: suspected bug — missing advice throws in ConnectedState and ends the connect loop
-            Eventually.True(() => transport.CallbackErrors.Count == 1, "callback error");
-            Assert.IsType<NullReferenceException>(transport.CallbackErrors[0]);
+            WaitSends(transport, ChannelFields.META_CONNECT, 3);
+            Assert.Empty(transport.CallbackErrors);
             Assert.True(client.Connected);
-            Assert.Equal(1, Count(transport, ChannelFields.META_CONNECT));
         }
     }
 }

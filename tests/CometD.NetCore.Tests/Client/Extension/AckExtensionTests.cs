@@ -57,13 +57,15 @@ namespace CometD.NetCore.Tests.Client.Extension
         }
 
         [Fact]
-        public void ReceiveMeta_HandshakeExtWithoutAckKey_Throws()
+        public void ReceiveMeta_HandshakeExtWithoutAckKey_MeansUnsupported()
         {
             var message = BayeuxMessages.HandshakeSuccess();
             message["ext"] = new Dictionary<string, object> { ["replay"] = true };
 
-            // CHARACTERIZATION: suspected bug — handshake ext lacking "ack" throws instead of meaning "unsupported".
-            Assert.Throws<KeyNotFoundException>(() => _sut.ReceiveMeta(null, BayeuxMessages.ToMessage(message)));
+            // FIXED (B50): a handshake ext lacking "ack" means "unsupported" instead of throwing.
+            Negotiate(true);
+            Assert.True(_sut.ReceiveMeta(null, BayeuxMessages.ToMessage(message)));
+            AssertNoAckSent();
         }
 
         [Theory]

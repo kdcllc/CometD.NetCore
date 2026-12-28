@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace CometD.NetCore.Bayeux
 {
@@ -24,6 +25,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         /// <param name="replayid">the replayid of this message.
         /// </param>
+        [Obsolete("Replay IDs are opaque. Use ReplayToken (DictionaryMessage.ReplayToken, AbstractSessionChannel.ReplayToken, AbstractClientSession.GetChannel(string, ReplayToken)).")]
         new long ReplayId { get; set; }
 
         /// <summary>

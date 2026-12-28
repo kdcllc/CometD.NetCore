@@ -42,7 +42,7 @@ path `_memory/research/<topic>.md`; add the new id to the brief's `memory:` list
 ## Phase 3 — High-level plan
 
 Collaborative planning with the user (use Plan Mode if available): approach options with
-tradeoffs, chosen direction, affected layers (Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, appveyor.yml, README, CHANGELOG)).
+tradeoffs, chosen direction, affected layers (Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, .github/workflows/ci.yml, README, CHANGELOG)).
 
 ## Phase 4 — Low-level tasks
 

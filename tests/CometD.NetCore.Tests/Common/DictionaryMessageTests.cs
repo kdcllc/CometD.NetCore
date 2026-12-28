@@ -26,10 +26,12 @@ namespace CometD.NetCore.Tests.Common
         }
 
         [Fact]
-        public void Constructor_Null_ThrowsNullReference()
+        public void Constructor_Null_ThrowsArgumentNull()
         {
-            // CHARACTERIZATION: suspected bug — null source throws NullReferenceException, not ArgumentNullException
-            Assert.Throws<NullReferenceException>(() => new DictionaryMessage(null));
+            // FIXED (B21): a null source throws ArgumentNullException instead of NullReferenceException
+            var error = Assert.Throws<ArgumentNullException>(() => new DictionaryMessage(null));
+
+            Assert.Equal("message", error.ParamName);
         }
 
         [Fact]
@@ -80,8 +82,10 @@ namespace CometD.NetCore.Tests.Common
             Assert.False(message.Meta);
             Assert.Throws<ArgumentException>(() => message.ChannelId);
 
-            // CHARACTERIZATION: suspected bug — ReplayId throws when the field is absent
-            Assert.Throws<NullReferenceException>(() => message.ReplayId);
+            // FIXED (B22): a missing replayId reads as -1 instead of throwing
+            Assert.Equal(-1L, message.ReplayId);
+            Assert.Equal(ReplayToken.NewEvents, message.ReplayToken);
+            Assert.Empty(message);
         }
 
         [Fact]
@@ -102,11 +106,56 @@ namespace CometD.NetCore.Tests.Common
             Assert.Throws<InvalidCastException>(() => message.Id);
             Assert.Throws<InvalidCastException>(() => message.Subscription);
 
-            // CHARACTERIZATION: suspected bug — ReplayId rejects a boxed int
-            Assert.Throws<InvalidCastException>(() => message.ReplayId);
+            // FIXED (B23): ReplayId accepts a boxed int
+            Assert.Equal(1L, message.ReplayId);
 
             // CHARACTERIZATION: suspected bug — Advice does not parse JSON strings, unlike Ext and DataAsDictionary
             Assert.Throws<InvalidCastException>(() => message.Advice);
+        }
+
+        [Fact]
+        public void ReplayId_JValue_IsRead()
+        {
+            var message = new DictionaryMessage { ["replayId"] = new JValue(17L) };
+
+            // FIXED (B23): ReplayId accepts a JValue
+            Assert.Equal(17L, message.ReplayId);
+        }
+
+        [Fact]
+        public void ReplayToken_Numeric_RoundTripsAsJsonNumber()
+        {
+            var message = new DictionaryMessage { ReplayToken = new ReplayToken("42") };
+
+            Assert.Equal(42L, Assert.IsType<long>(message["replayId"]));
+            Assert.Equal("{\"replayId\":42}", message.Json);
+            Assert.Equal(new ReplayToken(42L), message.ReplayToken);
+            Assert.Equal(42L, message.ReplayId);
+
+            var parsed = Assert.Single(DictionaryMessage.ParseMessages("[" + message.Json + "]"));
+
+            Assert.Equal(new ReplayToken(42L), Assert.IsType<DictionaryMessage>(parsed).ReplayToken);
+        }
+
+        [Fact]
+        public void ReplayToken_Text_RoundTripsAsJsonString()
+        {
+            var message = new DictionaryMessage { ReplayToken = new ReplayToken("007-abc") };
+
+            Assert.Equal("007-abc", message["replayId"]);
+            Assert.Equal("{\"replayId\":\"007-abc\"}", message.Json);
+            Assert.Equal("007-abc", message.ReplayToken.Value);
+            Assert.False(message.ReplayToken.IsNumeric);
+        }
+
+        [Fact]
+        public void ReplayId_NonNumeric_ThrowsNamingReplayToken()
+        {
+            var message = new DictionaryMessage { ["replayId"] = "abc" };
+
+            var error = Assert.Throws<InvalidOperationException>(() => message.ReplayId);
+
+            Assert.Contains("ReplayToken", error.Message);
         }
 
         [Theory]
@@ -159,14 +208,46 @@ namespace CometD.NetCore.Tests.Common
         }
 
         [Fact]
-        public void DataAsDictionary_WireObject_Throws()
+        public void DataAsDictionary_WireObject_IsConvertedAndCached()
         {
             var message = BayeuxMessages.ToMessage(BayeuxMessages.Event("/a", new { x = 1 }));
 
             Assert.IsType<JObject>(message.Data);
 
-            // CHARACTERIZATION: suspected bug — DataAsDictionary cannot cast the JObject produced by ParseMessages
-            Assert.Throws<InvalidCastException>(() => message.DataAsDictionary);
+            // FIXED (B25): DataAsDictionary reads the JObject produced by ParseMessages
+            // FIXED (B8): the JObject is converted, not cast
+            var data = message.DataAsDictionary;
+
+            Assert.Equal(1L, data["x"]);
+            Assert.IsType<Dictionary<string, object>>(message.Data);
+            Assert.Same(data, message.Data);
+            Assert.Same(data, message.GetDataAsDictionary(false));
+        }
+
+        [Fact]
+        public void DataAsDictionary_OtherDictionaryImplementation_IsReturned()
+        {
+            var data = new SortedDictionary<string, object> { ["b"] = 2 };
+            var message = new DictionaryMessage { Data = data };
+
+            Assert.Same(data, message.DataAsDictionary);
+        }
+
+        [Fact]
+        public void DataAsDictionary_MissingData_IsNull()
+        {
+            Assert.Null(new DictionaryMessage().DataAsDictionary);
+            Assert.Null(new DictionaryMessage { Data = null }.DataAsDictionary);
+        }
+
+        [Fact]
+        public void DataAsDictionary_WrongType_ThrowsWithMessage()
+        {
+            var message = new DictionaryMessage { Data = 5 };
+
+            var error = Assert.Throws<InvalidCastException>(() => message.DataAsDictionary);
+
+            Assert.Contains("Int32 cannot be read as a dictionary", error.Message);
         }
 
         [Fact]
@@ -203,7 +284,9 @@ namespace CometD.NetCore.Tests.Common
 
             Assert.Equal("/a", parsed.Channel);
             Assert.Equal("3", parsed.Id);
+#pragma warning disable CS0618 // the obsolete interface member keeps working
             Assert.Equal(9L, parsed.ReplayId);
+#pragma warning restore CS0618
         }
 
         [Theory]
