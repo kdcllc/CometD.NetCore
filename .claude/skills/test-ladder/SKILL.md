@@ -17,7 +17,7 @@ Rung 1  New tests          →  only tests created or rewritten in this change
 Rung 2  Impacted tests     →  existing tests that exercise the files you changed
             │ pass
             ▼
-Rung 3  Full suites        →  dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln
+Rung 3  Full suites        →  dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build
             ONLY after every planned change in the cycle is applied
 ```
 
@@ -103,10 +103,10 @@ rung 2 is empty (brand-new module), treat it as a no-op and say so.
 ## Rung 3 — Full suites (cycle end only)
 
 ```bash
-dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln
+dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build
 ```
 
-- .NET: `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln` (until `tests/CometD.NetCore.Tests` exists, rung 3 is the Release build alone — say so in the log).
+- .NET: `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build` — the same unfiltered run CI uses, so it enforces the coverage gate (80% line / 70% branch); never add a `--filter` at rung 3.
 
 Forbidden until rung 3: any bare full-suite invocation or pattern-less test run.
 A `-k <name>`-style selector is a rung 1/2 tool, not a substitute for rung 3.

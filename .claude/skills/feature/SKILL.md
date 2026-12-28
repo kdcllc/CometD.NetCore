@@ -25,7 +25,7 @@ to `implementer`/`test-writer`; verification to `evaluator`. Read
 
 Spawn `terminal` for **Bash or PowerShell commands** whose raw output should not
 land here — pass the exact command, shell (`bash` or `pwsh`), and the result needed;
-it returns **only** that result. Never run `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln` yourself — spawn
+it returns **only** that result. Never run `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build` yourself — spawn
 `terminal` for rung 3. Rungs 1–2 stay with `implementer`/`test-writer` when output is
 small; they may spawn `terminal` for noisy commands where the harness allows. Exception: `_kit/log-spawn.*` is run
 inline by the orchestrator (single-line output), never via `terminal`.
@@ -40,7 +40,7 @@ Rewrite `_memory/work/goals/[goal]/progress.md` from `templates/progress.md` per
 
 ## Phase 1 — Alignment (no files)
 
-Ask 5–20 MCQs: problem, layer (Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, appveyor.yml, README, CHANGELOG)), surfaces, auth, errors, interface,
+Ask 5–20 MCQs: problem, layer (Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, .github/workflows/ci.yml, README, CHANGELOG)), surfaces, auth, errors, interface,
 patterns, priority; Phase 6 default **no** (yes when user-facing docs change), Phase 7 default yes. "My
 Understanding" + **wait for explicit confirmation** before Phase 2. Record Phase 6/7, `ladder:` (default `escalate`), `qa:` in
 `goal.md` `phases:`.
@@ -59,7 +59,7 @@ once `_memory/work/goals/<goal>/` exists.
 Create `_memory/work/goals/[goal-name]/` containing:
 - `goal.md` from `templates/goal.md` (Phase 1 Q&A + `phases:` block)
 - One `NN-task-name.md` per task from `templates/task.md`, in dependency order along
-  Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, appveyor.yml, README, CHANGELOG), then a final test task.
+  Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, .github/workflows/ci.yml, README, CHANGELOG), then a final test task.
 
 Every task file carries the ownership contract (see
 `templates/task.md`), `## Acceptance Criteria` (criterion +
@@ -70,15 +70,16 @@ Decision gate: multiple approaches → present tradeoffs and **wait**.
 
 ### Supporting skills routing
 
-`test-ladder` every implement/test package — rungs 1–2; rung 3 via spawned `terminal` (never `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln` inline).
+`test-ladder` every implement/test package — rungs 1–2; rung 3 via spawned `terminal` (never `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build` inline).
 
 | Layer touched | Skills | Rule files to cite |
 |---------------|--------|---------------------|
-| Bayeux contracts / Common / Internal | — | none (ground truth `docs/bayeux-protocol.md`) |
-| Client/Transport (long-polling, HTTP) | — | none (ground truth `docs/bayeux-protocol.md`) |
-| Client/Extension, BayeuxClient | — | none (ground truth `docs/bayeux-protocol.md`) |
-| Tests (tests/CometD.NetCore.Tests) | `test-ladder` | none |
-| Packaging (build/*.props, appveyor.yml) | — | none |
+| Bayeux contracts / Common / Internal | `dotnet-best-practices`, `csharp-async`, `csharp-docs` (public types), `dotnet-design-pattern-review` | none (ground truth `docs/bayeux-protocol.md`) |
+| Client/Transport (long-polling, HTTP) | `csharp-async`, `dotnet-best-practices`, `dotnet-design-pattern-review`, `csharp-docs` (public types) | none (ground truth `docs/bayeux-protocol.md`) |
+| Client/Extension, BayeuxClient | `csharp-async`, `dotnet-best-practices`, `dotnet-design-pattern-review`, `csharp-docs` (public types) | none (ground truth `docs/bayeux-protocol.md`) |
+| Tests (tests/CometD.NetCore.Tests) | `test-ladder`, `csharp-xunit`, `migrate-xunit-to-xunit-v3` (only for an xunit.v3 migration task) | none |
+| Packaging & dependencies (build/*.props, *.csproj package refs) | `nuget-manager`, `dotnet-upgrade` (framework/SDK bumps) | none |
+| CI & release (.github/workflows/ci.yml) | `github-actions-templates`, `nuget-trusted-publishing` (publish job) | none |
 Plus the ground truth (docs/bayeux-protocol.md) for any protocol task.
 
 ## Phase 3 — Goal evaluation (loop until PASS)
@@ -110,7 +111,7 @@ For each ready group (`reference/ready-groups.md`; `parallel: false` → one tas
 
 Launch `evaluator` in audit mode with matching rule files: every task's requirements, cross-task integration, regressions; if read-only, gather `terminal` evidence as Phase 4 step 3.
 **APPROVED** → Quality Checks (rung 3: full suite + lint/type) via spawned
-`terminal` with `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln`. **ISSUES** → fix via executor + re-evaluate
+`terminal` with `dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build`. **ISSUES** → fix via executor + re-evaluate
 (rungs 1–2), re-audit (max 3); re-audits follow `reference/fix-cycles.md` § Provenance.
 
 **Quality Checks failure**: **Read** the log path, re-spawn `terminal` narrower, classify per ORCHESTRATION.md § Quality Checks — never dump the full suite here.

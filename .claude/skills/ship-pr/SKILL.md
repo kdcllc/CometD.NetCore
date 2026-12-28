@@ -126,7 +126,7 @@ git diff "$PR_TARGET_REMOTE/$BASE"...HEAD --stat
 
 Inspect the actual changes in the most-changed files. Group changes by area so the
 technical breakdown reflects real structure — use the project's layers:
-Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, appveyor.yml, README, CHANGELOG).
+Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, .github/workflows/ci.yml, README, CHANGELOG).
 
 ### Step 5: Draft the PR title + body
 
@@ -148,7 +148,7 @@ schema/contract changes, anything risky.>
 
 ## Testing
 - <How it was verified. Cycle-end gate is rung 3 of the test-ladder:
-  dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln.>
+  dotnet build CometD.NetCore.sln -c Release && dotnet test CometD.NetCore.sln -c Release --no-build.>
 
 ## Backlog (not fixed here)
 - B<n> (<source>): <finding>

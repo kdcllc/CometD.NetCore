@@ -23,7 +23,7 @@ activities ("implement module X"). Each is verifiable by an evaluator without as
 
 ## 3. Task Decomposition
 
-- Tasks follow the project's layer order (Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, appveyor.yml, README, CHANGELOG)) and declare dependencies.
+- Tasks follow the project's layer order (Bayeux contracts (Bayeux/, Bayeux/Client/) → Common + Internal (AbstractClientSession, AbstractTransport, DictionaryMessage, ObjectConverter, ThreadSafeList) → Client/Transport (ClientTransport, HttpClientTransport, LongPollingTransport, TransportRegistry) → Client/Extension (Ack, Replay, Timesync, Error) → Client/BayeuxClient → Tests (tests/CometD.NetCore.Tests) → Packaging & docs (build/*.props, .github/workflows/ci.yml, README, CHANGELOG)) and declare dependencies.
 - Each task is completable by a fresh-context subagent from its file alone: exhaustive
   requirements, explicit files-to-read, explicit constraints, a targeted test command.
 - A dedicated test task exists and covers every implementation task's output.
