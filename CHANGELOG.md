@@ -1,6 +1,14 @@
 Change Log
 ===============================================================================
 
+Version 2.1.0 (unreleased)
+---------------------------
+* Add an xUnit test suite of 305 characterization tests
+* Add a coverage gate: 80% line and 70% branch
+* Replace AppVeyor with GitHub Actions CI, publishing to nuget.org with Trusted Publishing (OIDC)
+* Set `VersionPrefix` to 2.1.0
+* No library code changes
+
 Version 2.0.7 (2021-04-06)
 * update dependencies
 
