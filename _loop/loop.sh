@@ -332,7 +332,7 @@ _loop_dossier_store="$PWD/_memory/loop/attempts"
 if (( _loop_lint_mode == 0 )); then
   # shellcheck source=./breaker.sh
   source "$(dirname "$0")/breaker.sh"
-  breaker_load "$STATE_FILE" "claude-sonnet-5-6,claude-haiku-5-5"
+  breaker_load "$STATE_FILE" "claude-sonnet-5-5,claude-haiku-5-5"
 fi
 
 # LOOP_WORKTREE: default from install `flags.loop_worktree` (0 unless worktree chosen

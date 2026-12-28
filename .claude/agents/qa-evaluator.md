@@ -1,7 +1,7 @@
 ---
 name: qa-evaluator
 description: Skeptical user-perspective QA reviewer for CometD.NetCore2's user-facing surfaces. Launch after a feature is implemented and evaluated, with captured behavioral evidence (command output, API responses, screenshots). Finds behavioral issues; never fixes them.
-model: claude-opus-5-6
+model: claude-opus-5-5
 effort: high
 ---
 

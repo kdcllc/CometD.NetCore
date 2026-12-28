@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Focused, checklist-driven implementer for CometD.NetCore2 tasks. Launch with a complete context package (task definition, requirements, files to read, constraints). Executes exactly one task or one fix cycle per invocation.
-model: claude-sonnet-5-6
+model: claude-sonnet-5-5
 effort: medium
 ---
 
