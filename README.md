@@ -16,6 +16,7 @@ This repo contains the CometD .NET Core implementation of the Java ported code.
 | `CometD.NetCore2` | `netstandard2.0`, `net8.0`, `net10.0` | [CometD.org](https://cometd.org) Bayeux client, supports replay id. |
 | `CometD.NetCore2.PubSub` | `net8.0`, `net10.0` | Salesforce Pub/Sub API (gRPC) client. See [its README](./src/CometD.NetCore.PubSub/README.md). |
 
+- [Documentation site](https://kdcllc.github.io/CometD.NetCore/) - guides and API reference.
 - [CometD.NetCore.Salesforce project](https://github.com/kdcllc/CometD.NetCore.Salesforce) - provides with implementation of this library.
 
 [![buymeacoffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/vyve0og)
@@ -80,6 +81,31 @@ client.ResubscribeOnRehandshake = true;
 
 > **Warning:** with this on, do not also subscribe again in a handshake listener. Listeners are not de-duplicated, so the same listener is added twice and receives each event twice.
 
+### Async listeners and HandshakeAsync (2.2.0)
+
+Implement `IAsyncMessageListener` and subscribe it with the `Subscribe` extension method (`using CometD.NetCore.Bayeux.Client;`):
+
+```csharp
+public class OrderListener : IAsyncMessageListener
+{
+    public async Task OnMessageAsync(IClientSessionChannel channel, IMessage message, CancellationToken cancellationToken)
+    {
+        await SaveAsync(message, cancellationToken); // SaveAsync is your code
+    }
+}
+
+channel.Subscribe(new OrderListener());
+
+BayeuxClient.State state = await client.HandshakeAsync(10000, cancellationToken);
+```
+
+- Listeners run one at a time, in arrival order, and the next `/meta/connect` waits for them. There is no parallel mode, so a slow listener slows the connect loop; it must finish within the server's `maxInterval`.
+- The cancellation token is cancelled on `Disconnect`, `Abort` and `Dispose`.
+- Async listeners are for the exact channel; wildcard channels are not supported.
+- `HandshakeAsync` completes when the client reaches `CONNECTING` or `DISCONNECTED`, and returns `BayeuxClient.State.INVALID` on timeout. Prefer it, and `WaitForAsync`, to the blocking `Handshake(int)` and `WaitFor` in hosted services: they do not block thread-pool threads, whose starvation is the likely cause of the handshake hangs in #36.
+
+See the [async API guide](https://kdcllc.github.io/CometD.NetCore/articles/async-api.html).
+
 ## Salesforce Pub/Sub API
 
 `CometD.NetCore2.PubSub` is a separate package for the Salesforce Pub/Sub API: subscribe with `await foreach`, publish, replay ID storage and ManagedSubscribe (beta).
@@ -110,6 +136,8 @@ The [ci workflow](./.github/workflows/ci.yml) builds, tests and packs:
 - Pull requests are built and tested, never published.
 - Every PR must add a finalized `Version <next>` section (no `(unreleased)`) to CHANGELOG.md. The PR check prints the version it expects.
 - To start a new release line, set `next-version` in `GitVersion.yml` and `VersionPrefix` in `build/settings.props` to the same version.
+
+The [pages workflow](./.github/workflows/pages.yml) builds the DocFX site (guides and API reference) and deploys it to GitHub Pages on each push to `master`.
 
 Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget.org policy for this repository and `ci.yml`, and the `NUGET_USER` repository variable. See the header of [ci.yml](./.github/workflows/ci.yml).
 

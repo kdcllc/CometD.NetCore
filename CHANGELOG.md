@@ -1,6 +1,14 @@
 Change Log
 ===============================================================================
 
+Version 2.2.0
+---------------------------
+* Add async message listeners: `IAsyncMessageListener` and `channel.Subscribe(IAsyncMessageListener)`; listeners are awaited in arrival order, the next `/meta/connect` waits for them, and they are cancelled on `Disconnect`/`Abort` (#24, #23)
+* Add `BayeuxClient.HandshakeAsync` and `WaitForAsync`, which await instead of blocking a thread-pool thread (#36)
+* Exceptions thrown by sync and async message listeners are now logged at Error level to the logger passed to `BayeuxClient` (sync listener errors used to be dropped silently)
+* Add a documentation site on GitHub Pages (DocFX: guides and API reference), deployed on each release
+* Version 2.2.0 (GitVersion `next-version` and `VersionPrefix`)
+
 Version 2.1.1
 ---------------------------
 Fixes

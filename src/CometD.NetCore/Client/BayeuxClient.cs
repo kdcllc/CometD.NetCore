@@ -33,11 +33,18 @@ namespace CometD.NetCore.Client
         private readonly ITransportListener _publishListener;
         private readonly AutoResetEvent _stateChanged = new AutoResetEvent(false);
 
+        // Async waiters registered by WaitForAsync, guarded by _stateUpdateInProgressLock.
+        private readonly List<StateWaiter> _stateWaiters = new List<StateWaiter>();
+
+        // Brackets each received batch so the connect gate waits for the async listeners it queues.
+        private readonly object _batchLock = new object();
         private readonly object _authLock = new object();
 
         private BayeuxClientState _bayeuxClientState;
         private int _stateUpdateInProgress;
         private int _disposed;
+        private int _batchDepth;
+        private TaskCompletionSource<bool> _batchDone;
 
         // Token refresh state, guarded by _authLock. A non-null source means a refresh is in flight.
         private CancellationTokenSource _refreshCancellation;
@@ -125,6 +132,8 @@ namespace CometD.NetCore.Client
             if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
             {
                 // stop the connect loop before the handles go away; the transports belong to the caller
+                CancelAsyncDispatch();
+
                 if (CurrentState != State.DISCONNECTED)
                 {
                     Abort();
@@ -133,6 +142,7 @@ namespace CometD.NetCore.Client
                 lock (_stateUpdateInProgressLock)
                 {
                     _stateChanged.Dispose();
+                    CompleteStateWaiters(true);
                 }
             }
         }
@@ -144,6 +154,7 @@ namespace CometD.NetCore.Client
 
         public override void Handshake(IDictionary<string, object> handshakeFields)
         {
+            RenewAsyncDispatch();
             Initialize();
 
             var allowedTransports = AllowedTransports;
@@ -166,6 +177,7 @@ namespace CometD.NetCore.Client
 
         public override void Disconnect()
         {
+            CancelAsyncDispatch();
             UpdateBayeuxClientState(
                     oldState =>
                     {
@@ -329,12 +341,45 @@ namespace CometD.NetCore.Client
             return WaitFor(waitMs, states);
         }
 
+        /// <summary>
+        /// Starts a handshake and completes when the client is connecting or disconnected, without blocking a thread.
+        /// Await this instead of <see cref="Handshake(int)"/> on thread-pool threads (#36).
+        /// </summary>
+        /// <param name="waitMs">The time to wait, in milliseconds.</param>
+        /// <param name="cancellationToken">A token that cancels the wait.</param>
+        /// <returns>The state reached, or <see cref="State.INVALID"/> on timeout.</returns>
+        public Task<State> HandshakeAsync(int waitMs, CancellationToken cancellationToken = default)
+        {
+            return HandshakeAsync(null, waitMs, cancellationToken);
+        }
+
+        /// <summary>
+        /// Starts a handshake with the given fields and completes when the client is connecting or disconnected,
+        /// without blocking a thread. Await this instead of <see cref="Handshake(IDictionary{string, object}, int)"/>
+        /// on thread-pool threads (#36).
+        /// </summary>
+        /// <param name="template">The handshake message fields, or null.</param>
+        /// <param name="waitMs">The time to wait, in milliseconds.</param>
+        /// <param name="cancellationToken">A token that cancels the wait.</param>
+        /// <returns>The state reached, or <see cref="State.INVALID"/> on timeout.</returns>
+        public async Task<State> HandshakeAsync(IDictionary<string, object> template, int waitMs, CancellationToken cancellationToken = default)
+        {
+            Handshake(template);
+            ICollection<State> states = new List<State>
+            {
+                State.CONNECTING,
+                State.DISCONNECTED
+            };
+            return await WaitForAsync(waitMs, states, cancellationToken).ConfigureAwait(false);
+        }
+
         protected bool SendHandshake()
         {
             var bayeuxClientState = _bayeuxClientState;
 
             if (IsHandshaking(bayeuxClientState))
             {
+                RenewAsyncDispatch();
                 var message = NewMessage();
                 if (bayeuxClientState.HandshakeFields != null)
                 {
@@ -497,6 +542,103 @@ namespace CometD.NetCore.Client
             return State.INVALID;
         }
 
+        /// <summary>
+        /// Waits without blocking a thread until the client reaches one of the states.
+        /// Await this instead of <see cref="WaitFor(int, ICollection{State})"/> on thread-pool threads (#36).
+        /// </summary>
+        /// <param name="waitMs">The time to wait, in milliseconds; zero or less checks once.</param>
+        /// <param name="states">The states to wait for.</param>
+        /// <param name="cancellationToken">A token that cancels the wait.</param>
+        /// <returns>The state reached, or <see cref="State.INVALID"/> on timeout.</returns>
+        public async Task<State> WaitForAsync(int waitMs, ICollection<State> states, CancellationToken cancellationToken = default)
+        {
+            if (states == null)
+            {
+                throw new ArgumentNullException(nameof(states));
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                await Task.FromCanceled<State>(cancellationToken).ConfigureAwait(false);
+            }
+
+            StateWaiter waiter;
+            lock (_stateUpdateInProgressLock)
+            {
+                var s = CurrentState;
+                if (states.Contains(s))
+                {
+                    return s;
+                }
+
+                if (waitMs <= 0 || _disposed != 0)
+                {
+                    return State.INVALID;
+                }
+
+                waiter = new StateWaiter(states);
+                _stateWaiters.Add(waiter);
+            }
+
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                var delay = Task.Delay(waitMs, linked.Token);
+                try
+                {
+                    var done = await Task.WhenAny(waiter.Source.Task, delay).ConfigureAwait(false);
+                    if (done == waiter.Source.Task)
+                    {
+                        return await waiter.Source.Task.ConfigureAwait(false);
+                    }
+
+                    lock (_stateUpdateInProgressLock)
+                    {
+                        _stateWaiters.Remove(waiter);
+                    }
+
+                    if (delay.IsCanceled)
+                    {
+                        // the caller's token: surfaces as a TaskCanceledException
+                        await delay.ConfigureAwait(false);
+                    }
+
+                    // timed out: same last look as WaitFor
+                    var current = CurrentState;
+                    return states.Contains(current) ? current : State.INVALID;
+                }
+                finally
+                {
+                    lock (_stateUpdateInProgressLock)
+                    {
+                        _stateWaiters.Remove(waiter);
+                    }
+
+                    linked.Cancel();
+                }
+            }
+        }
+
+        // Caller holds _stateUpdateInProgressLock.
+        private void CompleteStateWaiters(bool force)
+        {
+            if (_stateWaiters.Count == 0)
+            {
+                return;
+            }
+
+            var current = CurrentState;
+            for (var i = _stateWaiters.Count - 1; i >= 0; i--)
+            {
+                var w = _stateWaiters[i];
+                var match = w.States.Contains(current);
+                if (match || force)
+                {
+                    _stateWaiters.RemoveAt(i);
+                    w.Source.TrySetResult(match ? current : State.INVALID);
+                }
+            }
+        }
+
         protected bool SendConnect(int clientTimeout)
         {
             var bayeuxClientState = _bayeuxClientState;
@@ -578,6 +720,7 @@ namespace CometD.NetCore.Client
 
         public void Abort()
         {
+            CancelAsyncDispatch();
             UpdateBayeuxClientState(oldState => new AbortedState(this, oldState.Transport));
         }
 
@@ -697,7 +840,71 @@ namespace CometD.NetCore.Client
 
         protected bool ScheduleConnect(long interval, long backoff, int clientTimeout = ClientTransport.DEFAULT_TIMEOUT)
         {
-            return ScheduleAction((object sender, ElapsedEventArgs e) => SendConnect(clientTimeout), interval, backoff);
+            // captured now, not when the timer fires, so a timer from a replaced session cannot pass the stale check
+            var scheduledFor = _bayeuxClientState;
+            return ScheduleAction((object sender, ElapsedEventArgs e) => SendConnectGated(scheduledFor, clientTimeout), interval, backoff);
+        }
+
+        // Holds the connect back, without blocking, while a received batch or an async listener is still in flight.
+        private void SendConnectGated(BayeuxClientState scheduledFor, int clientTimeout)
+        {
+            var gate = PendingGate();
+            if (gate == null)
+            {
+                // a disconnect or rehandshake since scheduling drops this send
+                if (ReferenceEquals(_bayeuxClientState, scheduledFor))
+                {
+                    SendConnect(clientTimeout);
+                }
+
+                return;
+            }
+
+            gate.ContinueWith(
+                _ => SendConnectGated(scheduledFor, clientTimeout),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+
+        private Task PendingGate()
+        {
+            lock (_batchLock)
+            {
+                if (_batchDone != null)
+                {
+                    return _batchDone.Task;
+                }
+            }
+
+            var idle = AsyncDispatchIdle;
+            return idle.IsCompleted ? null : idle;
+        }
+
+        private void BeginReceiveBatch()
+        {
+            lock (_batchLock)
+            {
+                if (++_batchDepth == 1)
+                {
+                    _batchDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
+        }
+
+        private void EndReceiveBatch()
+        {
+            TaskCompletionSource<bool> done = null;
+            lock (_batchLock)
+            {
+                if (--_batchDepth == 0)
+                {
+                    done = _batchDone;
+                    _batchDone = null;
+                }
+            }
+
+            done?.TrySetResult(true);
         }
 
         private bool ScheduleAction(ElapsedEventHandler action, long interval, long backoff)
@@ -834,9 +1041,14 @@ namespace CometD.NetCore.Client
             {
                 --_stateUpdateInProgress;
 
-                if (_stateUpdateInProgress == 0 && _disposed == 0)
+                if (_stateUpdateInProgress == 0)
                 {
-                    _stateChanged.Set();
+                    CompleteStateWaiters(false);
+
+                    if (_disposed == 0)
+                    {
+                        _stateChanged.Set();
+                    }
                 }
             }
         }
@@ -1040,6 +1252,19 @@ namespace CometD.NetCore.Client
             }
         }
 
+        private sealed class StateWaiter
+        {
+            public StateWaiter(ICollection<State> states)
+            {
+                States = states;
+                Source = new TaskCompletionSource<State>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            public ICollection<State> States { get; }
+
+            public TaskCompletionSource<State> Source { get; }
+        }
+
         public enum State
         {
             INVALID,
@@ -1068,10 +1293,18 @@ namespace CometD.NetCore.Client
 
             public void OnMessages(IList<IMutableMessage> messages)
             {
-                bayeuxClient.OnMessages(messages);
-                foreach (var message in messages)
+                bayeuxClient.BeginReceiveBatch();
+                try
                 {
-                    ProcessMessage(message);
+                    bayeuxClient.OnMessages(messages);
+                    foreach (var message in messages)
+                    {
+                        ProcessMessage(message);
+                    }
+                }
+                finally
+                {
+                    bayeuxClient.EndReceiveBatch();
                 }
             }
 
@@ -1196,13 +1429,13 @@ namespace CometD.NetCore.Client
             private int _resubscribePending;
 
             public BayeuxClientChannel(BayeuxClient bayeuxClient, ChannelId channelId, long replayId)
-                : base(channelId, replayId)
+                : base(channelId, replayId, bayeuxClient?._logger)
             {
                 this.bayeuxClient = bayeuxClient;
             }
 
             public BayeuxClientChannel(BayeuxClient bayeuxClient, ChannelId channelId, ReplayToken replayToken)
-                : base(channelId, replayToken)
+                : base(channelId, replayToken, bayeuxClient?._logger)
             {
                 this.bayeuxClient = bayeuxClient;
             }
