@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Async API - CometD.NetCore2</title>
+<meta name="description" content="Async message listeners, HandshakeAsync and WaitForAsync in CometD.NetCore2 2.2.0.">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="CometD.NetCore2 logo"><span>CometD.NetCore2</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="index.html#about">About</a></li>
+        <li><a href="index.html#install">Install</a></li>
+        <li><a href="index.html#quick-start">Quick start</a></li>
+        <li><a href="index.html#testing">Testing</a></li>
+        <li><a href="index.html#releases">Releases</a></li>
+        <li><a href="index.html#paid-help">Paid help</a></li>
+        <li><a href="streaming.html">Streaming</a></li>
+        <li><a href="async.html" aria-current="page">Async API</a></li>
+        <li><a href="pubsub.html">Pub/Sub</a></li>
+        <li><a href="setup.html">Salesforce setup</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Async API (2.2.0)</h1>
+      <p class="lead">Asynchronous message listeners and awaitable handshake methods.</p>
+      <div class="btns">
+        <a class="btn primary" href="#listener">Start</a>
+        <a class="btn" href="index.html">Back to home</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="listener">
+    <div class="wrap">
+      <h2>IAsyncMessageListener</h2>
+      <p>Implement <code>IAsyncMessageListener</code> and subscribe it with the <code>Subscribe</code> extension method:</p>
+      <pre><code>using System;
+using System.Threading;
+using System.Threading.Tasks;
+using CometD.NetCore.Bayeux;
+using CometD.NetCore.Bayeux.Client;
+using CometD.NetCore.Client;
+
+public class OrderListener : IAsyncMessageListener
+{
+    public async Task OnMessageAsync(IClientSessionChannel channel, IMessage message, CancellationToken cancellationToken)
+    {
+        await Task.Delay(10, cancellationToken); // for example, save the event
+        Console.WriteLine(message.Json);
+    }
+}
+
+public static class AsyncExample
+{
+    public static void Subscribe(BayeuxClient client)
+    {
+        var listener = new OrderListener();
+        var channel = client.GetChannel("/event/Order__e");
+
+        channel.Subscribe(listener);   // AsyncChannelExtensions.Subscribe
+        // ...
+        channel.Unsubscribe(listener); // removes it again
+    }
+}</code></pre>
+      <p><code>IAsyncMessageListener</code> does not derive from <code>IClientSessionChannelListener</code>, so it cannot be passed to <code>AddListener</code>. Channels returned by <code>BayeuxClient</code> implement <code>IAsyncClientSessionChannel</code>; the extension throws <code>NotSupportedException</code> for a channel that does not.</p>
+      <p>Sync and async listeners share one subscription count: the first listener of either kind sends <code>/meta/subscribe</code>, and removing the last one sends <code>/meta/unsubscribe</code>.</p>
+    </div>
+  </section>
+
+  <section id="ordering">
+    <div class="wrap">
+      <h2>Ordering and the /meta/connect gate</h2>
+      <ul class="list">
+        <li>Invocations are serialized client-wide, in arrival order. The next listener call does not start until the previous task completes.</li>
+        <li>The next <code>/meta/connect</code> waits for the returned task, so a slow listener slows the connect loop. There is no parallel mode.</li>
+        <li>The cancellation token is cancelled on <code>Disconnect</code>, <code>Abort</code> and <code>Dispose</code>.</li>
+        <li>Exceptions thrown by a listener are logged at Error level to the logger passed to <code>BayeuxClient</code> and swallowed; the next message is still delivered.</li>
+        <li>Wildcard channels are not supported for async listeners; subscribe to the exact channel.</li>
+      </ul>
+      <p class="note">Deadlock and expiry: a listener must not await anything that needs the next <code>/meta/connect</code> (for example a reply on another channel), and it must finish within the server's <code>maxInterval</code>, otherwise the session expires.</p>
+    </div>
+  </section>
+
+  <section id="dual">
+    <div class="wrap">
+      <h2>A type that is both sync and async</h2>
+      <p>A type implementing both <code>IMessageListener</code> and <code>IAsyncMessageListener</code> binds to the sync <code>Subscribe</code> on an <code>IClientSessionChannel</code> receiver. On an <code>IAsyncClientSessionChannel</code> receiver it binds to the async overload. On an <code>AbstractSessionChannel</code> receiver the call is ambiguous (compiler error CS0121). Cast the listener to the interface you want:</p>
+      <pre><code>using CometD.NetCore.Bayeux.Client;
+
+public static class DualExample
+{
+    public static void Subscribe(IClientSessionChannel channel, IMessageListener dual)
+    {
+        channel.Subscribe(dual);                          // sync
+        channel.Subscribe((IAsyncMessageListener)dual);   // async (cast needed)
+    }
+}</code></pre>
+    </div>
+  </section>
+
+  <section id="handshake">
+    <div class="wrap">
+      <h2>HandshakeAsync and WaitForAsync</h2>
+      <p><code>HandshakeAsync</code> and <code>WaitForAsync</code> return a <code>Task&lt;BayeuxClient.State&gt;</code> and accept a <code>CancellationToken</code>:</p>
+      <pre><code>using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using CometD.NetCore.Client;
+
+public static class HandshakeExample
+{
+    public static async Task ConnectAsync(BayeuxClient client, CancellationToken ct)
+    {
+        BayeuxClient.State state = await client.HandshakeAsync(10000, ct);
+
+        // or handshake with your own template fields
+        var template = new Dictionary&lt;string, object&gt;();
+        state = await client.HandshakeAsync(template, 10000, ct);
+
+        // wait for a state
+        state = await client.WaitForAsync(5000, new[] { BayeuxClient.State.CONNECTED }, ct);
+    }
+}</code></pre>
+      <p>The blocking <code>Handshake(int)</code> and <code>WaitFor</code> methods block the calling thread until the state changes or the timeout passes. In ASP.NET Core, Azure Functions or any hosted service, prefer the async versions so you do not block thread-pool threads; thread-pool starvation is the most likely cause of the handshake hangs reported in #36. <code>HandshakeAsync</code> completes when the client reaches <code>CONNECTING</code> or <code>DISCONNECTED</code>, and both methods return <code>BayeuxClient.State.INVALID</code> on timeout.</p>
+    </div>
+  </section>
+
+</main>
+<footer>
+  <div class="wrap">
+    <div>CometD.NetCore2 is released under the MIT License.</div>
+    <ul>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore">GitHub</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2">NuGet: CometD.NetCore2</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2.PubSub">NuGet: CometD.NetCore2.PubSub</a></li>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md">Support</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

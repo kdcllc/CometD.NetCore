@@ -4,7 +4,7 @@
 		<IsPackable>true</IsPackable>
 		<!-- Local, non-CI fallback only. CI computes the version with GitVersion (GitVersion.yml);
 		     keep this at the next release version. -->
-		<VersionPrefix>2.2.0</VersionPrefix>
+		<VersionPrefix>2.2.1</VersionPrefix>
 		<TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 		<SuppressNETCoreSdkPreviewMessage>true</SuppressNETCoreSdkPreviewMessage>
 		<NoWarn>$(NoWarn);CS1591;CS1574;CS1572</NoWarn>

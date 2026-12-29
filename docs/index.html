@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CometD.NetCore2 - CometD Bayeux client for .NET</title>
+<meta name="description" content="CometD Bayeux long-polling client for .NET, built for the Salesforce Streaming API, with a Salesforce Pub/Sub API gRPC client.">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="CometD.NetCore2 logo"><span>CometD.NetCore2</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#about">About</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#quick-start">Quick start</a></li>
+        <li><a href="#testing">Testing</a></li>
+        <li><a href="#releases">Releases</a></li>
+        <li><a href="#paid-help">Paid help</a></li>
+        <li><a href="streaming.html">Streaming</a></li>
+        <li><a href="async.html">Async API</a></li>
+        <li><a href="pubsub.html">Pub/Sub</a></li>
+        <li><a href="setup.html">Salesforce setup</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>CometD.NetCore2</h1>
+      <p class="lead">A CometD Bayeux long-polling client for .NET, built for the Salesforce Streaming API, with a Salesforce Pub/Sub API (gRPC) client.</p>
+      <div class="btns">
+        <a class="btn primary" href="#install">Get started</a>
+        <a class="btn" href="https://github.com/kdcllc/CometD.NetCore">GitHub</a>
+        <a class="btn" href="https://www.nuget.org/packages/CometD.NetCore2">NuGet</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="about">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <p>CometD.NetCore2 is a <a href="https://cometd.org">CometD</a> Bayeux long-polling client for .NET, ported from the Java client. It ships as two packages.</p>
+      <div class="grid">
+        <article class="card"><h3>CometD.NetCore2</h3><p>Bayeux/CometD client. Targets <code>netstandard2.0</code>, <code>net8.0</code> and <code>net10.0</code>. Supports replay IDs, access token refresh and resubscribe on rehandshake.</p></article>
+        <article class="card"><h3>CometD.NetCore2.PubSub</h3><p>Salesforce Pub/Sub API (gRPC) client. Targets <code>net8.0</code> and <code>net10.0</code>.</p></article>
+        <article class="card"><h3>Async API</h3><p><code>IAsyncMessageListener</code>, <code>HandshakeAsync</code> and <code>WaitForAsync</code> were added in 2.2.0.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p>Add the packages to your project:</p>
+      <pre><code>dotnet add package CometD.NetCore2
+dotnet add package CometD.NetCore2.PubSub</code></pre>
+      <p>To try the client against Salesforce, create a Connected App and a Platform Event by following the <a href="setup.html">Salesforce setup guide</a>.</p>
+    </div>
+  </section>
+
+  <section id="quick-start">
+    <div class="wrap">
+      <h2>Quick start</h2>
+      <p>Create a client, handshake, subscribe and disconnect.</p>
+      <pre><code>using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using CometD.NetCore.Bayeux;
+using CometD.NetCore.Bayeux.Client;
+using CometD.NetCore.Client;
+using CometD.NetCore.Client.Transport;
+
+public static class GettingStarted
+{
+    public static async Task RunAsync(string url)
+    {
+        using var transport = new LongPollingTransport(new Dictionary&lt;string, object&gt;(), null);
+        using var client = new BayeuxClient(url, transport);
+
+        BayeuxClient.State state = await client.HandshakeAsync(10000);
+        if (state != BayeuxClient.State.CONNECTING)
+        {
+            throw new InvalidOperationException("Handshake failed: " + state);
+        }
+
+        var channel = client.GetChannel("/topic/Updates");
+        channel.Subscribe((IMessageListener)new MyListener());
+
+        // ... receive messages
+
+        client.Disconnect();
+    }
+}
+
+public class MyListener : IMessageListener
+{
+    public void OnMessage(IClientSessionChannel channel, IMessage message) =&gt;
+        Console.WriteLine(message.Json);
+}</code></pre>
+      <p><code>Handshake()</code> is the synchronous start; <code>HandshakeAsync</code> is covered in <a href="async.html">Async API</a>. To send an <code>Authorization</code> header with the first request, pass a <code>NameValueCollection</code> as the second <code>LongPollingTransport</code> argument; see <a href="streaming.html">Salesforce Streaming API</a>.</p>
+      <p>For what the client sends and how it reacts to advice and failures, see the <a href="https://github.com/kdcllc/CometD.NetCore/blob/master/docs/bayeux-protocol.md">Bayeux protocol notes</a>.</p>
+      <p>The same flow with a sync and an async listener:</p>
+      <pre><code>using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using CometD.NetCore.Bayeux;
+using CometD.NetCore.Bayeux.Client;
+using CometD.NetCore.Client;
+using CometD.NetCore.Client.Transport;
+
+public class Printer : IMessageListener, IAsyncMessageListener
+{
+    // Sync listener.
+    public void OnMessage(IClientSessionChannel channel, IMessage message) =&gt;
+        System.Console.WriteLine(message.Json);
+
+    // Async listener (2.2.0).
+    public Task OnMessageAsync(IClientSessionChannel channel, IMessage message, CancellationToken cancellationToken)
+    {
+        System.Console.WriteLine(message.Json);
+        return Task.CompletedTask;
+    }
+}
+
+public static class Demo
+{
+    public static async Task RunAsync(string url, CancellationToken ct)
+    {
+        using var transport = new LongPollingTransport(new Dictionary&lt;string, object&gt;(), null);
+        using var client = new BayeuxClient(url, transport);
+
+        await client.HandshakeAsync(10000, ct);
+
+        var printer = new Printer();
+        client.GetChannel("/event/My_Event__e").Subscribe((IMessageListener)printer);   // sync
+        client.GetChannel("/event/Other_Event__e").Subscribe((IAsyncMessageListener)printer); // async
+
+        // ... later
+        client.Disconnect();
+    }
+}</code></pre>
+    </div>
+  </section>
+
+  <section id="testing">
+    <div class="wrap">
+      <h2>Testing</h2>
+      <p>The xUnit tests are in <code>tests/CometD.NetCore.Tests</code> and target <code>net10.0</code>, so you need the .NET 10 SDK. They run against an in-process fake Bayeux server on <code>127.0.0.1</code> and need no Salesforce account or external network access.</p>
+      <pre><code>dotnet test CometD.NetCore.sln</code></pre>
+      <p>An unfiltered run collects coverage of the <code>CometD.NetCore</code> assembly and fails below 80% line or 70% branch coverage. Filtered runs (<code>dotnet test --filter ...</code>) are not gated. The reports (<code>coverage.cobertura.xml</code> and <code>coverage.json</code>) are written to <code>tests/CometD.NetCore.Tests/TestResults/coverage/</code>.</p>
+    </div>
+  </section>
+
+  <section id="releases">
+    <div class="wrap">
+      <h2>Releases</h2>
+      <ul class="list">
+        <li>Versions come from <a href="https://github.com/kdcllc/CometD.NetCore/blob/master/GitVersion.yml">GitVersion</a>; every package gets the same version.</li>
+        <li>A merge to <code>master</code> publishes a stable release and creates a GitHub Release.</li>
+        <li>On a <code>feat/*</code> or <code>fix/*</code> branch, run the workflow manually to publish a preview version.</li>
+        <li>Pull requests are built and tested, never published.</li>
+        <li>Release notes come from <a href="https://github.com/kdcllc/CometD.NetCore/blob/master/CHANGELOG.md">CHANGELOG.md</a>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="paid-help">
+    <div class="wrap">
+      <h2>Paid help</h2>
+      <p>Need to move hosted services from the blocking <code>Handshake</code> to <code>HandshakeAsync</code>, or sort out Salesforce token refresh and replay IDs? The maintainer, an engineer with more than 25 years of experience, does this work at King David Consulting LLC. See <a href="https://kingdavidconsulting.com/contact?utm_source=nuget&amp;utm_medium=readme&amp;utm_campaign=cometd.netcore">how to get in touch</a> and <a href="https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md">what is offered</a>.</p>
+    </div>
+  </section>
+
+</main>
+<footer>
+  <div class="wrap">
+    <div>CometD.NetCore2 is released under the MIT License.</div>
+    <ul>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore">GitHub</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2">NuGet: CometD.NetCore2</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2.PubSub">NuGet: CometD.NetCore2.PubSub</a></li>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md">Support</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

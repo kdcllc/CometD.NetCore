@@ -2,6 +2,10 @@
 
 Community .NET client for the [Salesforce Pub/Sub API](https://developer.salesforce.com/docs/platform/pub-sub-api/overview) (gRPC with Avro payloads). It subscribes to and publishes platform events and Change Data Capture events. It is not an official Salesforce library.
 
+## Paid help
+
+Need help with replay ID storage and resuming a subscription, or with ManagedSubscribe? The maintainer, an engineer with more than 25 years of experience, does this work at King David Consulting LLC. See [how to get in touch](https://kingdavidconsulting.com/contact?utm_source=nuget&utm_medium=readme&utm_campaign=cometd.netcore) and [what is offered](https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md).
+
 ## Install
 
 ```bash

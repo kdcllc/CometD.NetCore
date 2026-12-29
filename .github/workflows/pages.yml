@@ -1,76 +1,33 @@
-# Build the DocFX documentation site and publish it to GitHub Pages
-# (https://kdcllc.github.io/CometD.NetCore/).
-#
-#   push to master   -> build the site, then deploy it to GitHub Pages. Every master push is a
-#                       release, so the site is redeployed on every master push.
-#   pull request     -> build only, as a check; never deploys.
-#   manual run       -> builds; deploys only when run on master.
-#
-# One-time owner setup (already done for this repository): in Settings > Pages, set
-# Source to "GitHub Actions". No secrets are needed; deployment uses the GitHub OIDC token.
-name: pages
+# Deploy the static site in docs/ to GitHub Pages (https://kdcllc.github.io/CometD.NetCore/)
+# on a master push that touches docs/ or this workflow, or manually via "Run workflow".
+name: Deploy GitHub Pages
 
 on:
   push:
     branches: [master]
-  pull_request:
-    paths:
-      - 'docs/**'
-      - 'src/**'
-      - '.config/dotnet-tools.json'
-      - '.github/workflows/pages.yml'
+    paths: ['docs/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: read
-    steps:
-      - uses: actions/checkout@v4
-
-      # 10.0.x builds the repo; 8.0.x is needed because DocFX metadata extraction uses net8.0.
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            10.0.x
-            8.0.x
-
-      - name: Restore tools
-        run: dotnet tool restore
-
-      - name: Build site
-        run: dotnet docfx docs/docfx.json
-
-      - name: Configure Pages
-        if: github.event_name != 'pull_request'
-        uses: actions/configure-pages@v5
-
-      - name: Upload site artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: docs/_site
-
   deploy:
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
         uses: actions/deploy-pages@v4
