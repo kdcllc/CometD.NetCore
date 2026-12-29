@@ -63,7 +63,7 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
             Volatile.Write(ref armed, 1);
 
             Eventually.True(() => timeline.Snapshot().Contains("done:e3"), "listener completed e3");
-            Eventually.True(() => timeline.Snapshot().Count(e => e == "connect") > 0 && AfterMarker(timeline.Snapshot(), "reply2", "done:e3"), "connect after e3");
+            Eventually.True(() => AfterMarker(timeline.Snapshot(), "reply2", "done:e3"), "connect after e3");
             var entries = timeline.Snapshot();
             Assert.Equal(new[] { "e1", "e2", "e3" }, listener.Seen);
             Assert.True(
@@ -73,6 +73,7 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
                 IndexOfFirstConnectAfter(entries, "reply2") > entries.IndexOf("done:e3"),
                 "connect after reply2 must follow the listener for e3: " + string.Join(",", entries));
             Assert.True(entries.IndexOf("done:e1") < entries.IndexOf("start:e2"), "listener runs serially");
+            Assert.True(entries.IndexOf("done:e2") < entries.IndexOf("start:e3"), "listener runs serially (e2 before e3)");
         }
 
         [Fact]

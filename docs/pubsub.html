@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pub/Sub API - CometD.NetCore2.PubSub</title>
+<meta name="description" content="Salesforce Pub/Sub API gRPC client for .NET.">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="CometD.NetCore2 logo"><span>CometD.NetCore2</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="index.html#about">About</a></li>
+        <li><a href="index.html#install">Install</a></li>
+        <li><a href="index.html#quick-start">Quick start</a></li>
+        <li><a href="index.html#testing">Testing</a></li>
+        <li><a href="index.html#releases">Releases</a></li>
+        <li><a href="index.html#paid-help">Paid help</a></li>
+        <li><a href="streaming.html">Streaming</a></li>
+        <li><a href="async.html">Async API</a></li>
+        <li><a href="pubsub.html" aria-current="page">Pub/Sub</a></li>
+        <li><a href="setup.html">Salesforce setup</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Pub/Sub API</h1>
+      <p class="lead">A community .NET client for the Salesforce Pub/Sub API (gRPC with Avro payloads).</p>
+      <div class="btns">
+        <a class="btn primary" href="#overview">Start</a>
+        <a class="btn" href="index.html">Back to home</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="overview">
+    <div class="wrap">
+      <h2>CometD.NetCore2.PubSub</h2>
+      <p>It subscribes to and publishes platform events and Change Data Capture events. It targets <code>net8.0</code> and <code>net10.0</code>. See the <a href="https://developer.salesforce.com/docs/platform/pub-sub-api/overview">Salesforce Pub/Sub API overview</a>.</p>
+      <pre><code>dotnet add package CometD.NetCore2.PubSub</code></pre>
+      <ul class="list">
+        <li><code>await foreach</code> subscribe and batched publish.</li>
+        <li>Replay ID storage through <code>IReplayIdStore</code>, and a re-open of the stream that resumes from the stored ID.</li>
+        <li>Token refresh through <code>IPubSubAuthProvider</code>.</li>
+        <li>ManagedSubscribe (beta, marked experimental).</li>
+      </ul>
+      <p>The package README has the full guide: authentication, replay, delivery semantics, publish limits and Change Data Capture. See the <a href="https://github.com/kdcllc/CometD.NetCore/blob/master/src/CometD.NetCore.PubSub/README.md">package README</a>.</p>
+    </div>
+  </section>
+
+</main>
+<footer>
+  <div class="wrap">
+    <div>CometD.NetCore2 is released under the MIT License.</div>
+    <ul>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore">GitHub</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2">NuGet: CometD.NetCore2</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2.PubSub">NuGet: CometD.NetCore2.PubSub</a></li>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md">Support</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

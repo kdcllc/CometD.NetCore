@@ -33,7 +33,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         /// <returns> whether the session is connected.
         /// </returns>
-        /// <seealso cref="Disconnect()">
+        /// <seealso cref="Disconnect">
         /// </seealso>
         bool Connected { get; }
 
@@ -62,14 +62,14 @@ namespace CometD.NetCore.Bayeux
         void Batch(Action batch);
 
         /// <summary> Disconnects this session, ending the link between the client and the server peers.</summary>
-        /// <seealso cref="isConnected()">
+        /// <seealso cref="Connected">
         /// </seealso>
         void Disconnect();
 
-        /// <summary> <p>Ends a batch started with {@link #startBatch()}.</p></summary>
+        /// <summary> <p>Ends a batch started with <see cref="StartBatch"/>.</p></summary>
         /// <returns> true if the batch ended and there were messages to send.
         /// </returns>
-        /// <seealso cref="StartBatch()">
+        /// <seealso cref="StartBatch">
         /// </seealso>
         bool EndBatch();
 
@@ -96,15 +96,15 @@ namespace CometD.NetCore.Bayeux
         /// <param name="val"></param>
         void SetAttribute(string name, object val);
 
-        /// <summary> <p>Starts a batch, to be ended with {@link #endBatch()}.</p>
-        /// <p>The {@link #batch(Runnable)} method should be preferred since it automatically
+        /// <summary> <p>Starts a batch, to be ended with <see cref="EndBatch"/>.</p>
+        /// <p>The <see cref="Batch(Action)"/> method should be preferred since it automatically
         /// starts and ends a batch without relying on a try/finally block.</p>
-        /// <p>This method is to be used in the cases where the use of {@link #batch(Runnable)}
+        /// <p>This method is to be used in the cases where the use of <see cref="Batch(Action)"/>
         /// is not possible or would make the code more complex.</p>
         /// </summary>
-        /// <seealso cref="EndBatch()">
+        /// <seealso cref="EndBatch">
         /// </seealso>
-        /// <seealso cref="batch(IRunnable)">
+        /// <seealso cref="Batch(Action)">
         /// </seealso>
         void StartBatch();
     }

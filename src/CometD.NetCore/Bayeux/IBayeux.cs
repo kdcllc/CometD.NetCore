@@ -16,7 +16,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         /// <returns> the set of known transport names of this {@link Bayeux} object.
         /// </returns>
-        /// <seealso cref="getAllowedTransports()">
+        /// <seealso cref="AllowedTransports">
         /// </seealso>
         ICollection<string> KnownTransportNames { get; }
 
@@ -36,7 +36,7 @@ namespace CometD.NetCore.Bayeux
         /// <returns> the ordered list of transport names that will be used in the
         /// negotiation of transports with the other peer.
         /// </returns>
-        /// <seealso cref="getKnownTransportNames()">
+        /// <seealso cref="KnownTransportNames">
         /// </seealso>
         IList<string> AllowedTransports { get; }
 
@@ -49,7 +49,7 @@ namespace CometD.NetCore.Bayeux
         /// </returns>
         /// <seealso cref="SetOption(string, object)">
         /// </seealso>
-        /// <seealso cref="getOptionNames()">
+        /// <seealso cref="OptionNames">
         /// </seealso>
         object GetOption(string qualifiedName);
 

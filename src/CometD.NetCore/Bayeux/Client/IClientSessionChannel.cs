@@ -41,7 +41,7 @@
         /// <param name="messageId">the message id to set on the message, or null to let the
         /// implementation choose the message id.
         /// </param>
-        /// <seealso cref="IMessage.getId()">
+        /// <seealso cref="IMessage.Id">
         /// </seealso>
         void Publish(object data, string messageId);
 

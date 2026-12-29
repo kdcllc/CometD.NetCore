@@ -14,12 +14,16 @@ This repo contains the CometD .NET Core implementation of the Java ported code.
 | Package | Targets | Description |
 | --- | --- | --- |
 | `CometD.NetCore2` | `netstandard2.0`, `net8.0`, `net10.0` | [CometD.org](https://cometd.org) Bayeux client, supports replay id. |
-| `CometD.NetCore2.PubSub` | `net8.0`, `net10.0` | Salesforce Pub/Sub API (gRPC) client. See [its README](./src/CometD.NetCore.PubSub/README.md). |
+| `CometD.NetCore2.PubSub` | `net8.0`, `net10.0` | Salesforce Pub/Sub API (gRPC) client. See [its README](https://github.com/kdcllc/CometD.NetCore/blob/master/src/CometD.NetCore.PubSub/README.md). |
 
-- [Documentation site](https://kdcllc.github.io/CometD.NetCore/) - guides and API reference.
+- [Documentation site](https://kdcllc.github.io/CometD.NetCore/) - guides.
 - [CometD.NetCore.Salesforce project](https://github.com/kdcllc/CometD.NetCore.Salesforce) - provides with implementation of this library.
 
 [![buymeacoffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/vyve0og)
+
+## Paid help
+
+Need to move hosted services from the blocking `Handshake` to `HandshakeAsync`, or sort out Salesforce token refresh and replay IDs? The maintainer, an engineer with more than 25 years of experience, does this work at King David Consulting LLC. See [how to get in touch](https://kingdavidconsulting.com/contact?utm_source=nuget&utm_medium=readme&utm_campaign=cometd.netcore) and [what is offered](https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md).
 
 ## Give a Star! :star:
 
@@ -104,7 +108,7 @@ BayeuxClient.State state = await client.HandshakeAsync(10000, cancellationToken)
 - Async listeners are for the exact channel; wildcard channels are not supported.
 - `HandshakeAsync` completes when the client reaches `CONNECTING` or `DISCONNECTED`, and returns `BayeuxClient.State.INVALID` on timeout. Prefer it, and `WaitForAsync`, to the blocking `Handshake(int)` and `WaitFor` in hosted services: they do not block thread-pool threads, whose starvation is the likely cause of the handshake hangs in #36.
 
-See the [async API guide](https://kdcllc.github.io/CometD.NetCore/articles/async-api.html).
+See the [async API guide](https://kdcllc.github.io/CometD.NetCore/async.html).
 
 ## Salesforce Pub/Sub API
 
@@ -114,7 +118,7 @@ See the [async API guide](https://kdcllc.github.io/CometD.NetCore/articles/async
     dotnet add package CometD.NetCore2.PubSub
 ```
 
-See the [package README](./src/CometD.NetCore.PubSub/README.md).
+See the [package README](https://github.com/kdcllc/CometD.NetCore/blob/master/src/CometD.NetCore.PubSub/README.md).
 
 ## Running tests and coverage
 
@@ -128,18 +132,18 @@ An unfiltered run collects coverage of the `CometD.NetCore` assembly and fails b
 
 ## CI and releases
 
-The [ci workflow](./.github/workflows/ci.yml) builds, tests and packs:
+The [ci workflow](https://github.com/kdcllc/CometD.NetCore/blob/master/.github/workflows/ci.yml) builds, tests and packs:
 
-- Versions come from [GitVersion](./GitVersion.yml); every package gets the same version.
-- A merge to `master` publishes a stable release: the patch is bumped, or the minor or major when a commit message says `+semver: minor` or `+semver: major`. The workflow tags `v<version>` and creates a GitHub Release whose notes are that version's section of [CHANGELOG.md](./CHANGELOG.md).
+- Versions come from [GitVersion](https://github.com/kdcllc/CometD.NetCore/blob/master/GitVersion.yml); every package gets the same version.
+- A merge to `master` publishes a stable release: the patch is bumped, or the minor or major when a commit message says `+semver: minor` or `+semver: major`. The workflow tags `v<version>` and creates a GitHub Release whose notes are that version's section of [CHANGELOG.md](https://github.com/kdcllc/CometD.NetCore/blob/master/CHANGELOG.md).
 - On a `feat/*` or `fix/*` branch, run the workflow manually (`workflow_dispatch`, "Run workflow") to publish a preview version.
 - Pull requests are built and tested, never published.
 - Every PR must add a finalized `Version <next>` section (no `(unreleased)`) to CHANGELOG.md. The PR check prints the version it expects.
 - To start a new release line, set `next-version` in `GitVersion.yml` and `VersionPrefix` in `build/settings.props` to the same version.
 
-The [pages workflow](./.github/workflows/pages.yml) builds the DocFX site (guides and API reference) and deploys it to GitHub Pages on each push to `master`.
+The [pages workflow](https://github.com/kdcllc/CometD.NetCore/blob/master/.github/workflows/pages.yml) deploys the static HTML site in `docs/` to GitHub Pages when a push to `master` changes `docs/` or the workflow.
 
-Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget.org policy for this repository and `ci.yml`, and the `NUGET_USER` repository variable. See the header of [ci.yml](./.github/workflows/ci.yml).
+Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget.org policy for this repository and `ci.yml`, and the `NUGET_USER` repository variable. See the header of [ci.yml](https://github.com/kdcllc/CometD.NetCore/blob/master/.github/workflows/ci.yml).
 
 ## Projects that utilize this library
 
@@ -159,11 +163,11 @@ Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget
 1. Setup -> Quick Find -> manage -> App Manager -> New Connected App.
 2. Basic Info:
 
-![info](./img/new-app-basic-info.jpg)
+![info](https://raw.githubusercontent.com/kdcllc/CometD.NetCore/master/img/new-app-basic-info.jpg)
 
 3. API (Enable OAuth Settings):
 
-![settings](./img/new-app-api-auth.jpg)
+![settings](https://raw.githubusercontent.com/kdcllc/CometD.NetCore/master/img/new-app-api-auth.jpg)
 
 4. Retrieve `Consumer Key` and `Consumer Secret` to be used within the Test App
 
@@ -171,11 +175,11 @@ Publishing uses nuget.org Trusted Publishing and needs a one-time setup: a nuget
 
 1. Setup -> Quick Find -> Events -> Platform Events -> New Platform Event:
 
-![event](./img/new-platform-event.jpg)
+![event](https://raw.githubusercontent.com/kdcllc/CometD.NetCore/master/img/new-platform-event.jpg)
 
 2. Add Custom Field
 
-![event](./img/new-platform-event-field.jpg)
+![event](https://raw.githubusercontent.com/kdcllc/CometD.NetCore/master/img/new-platform-event-field.jpg)
 
 (note: use sandbox custom domain for the login to workbench in order to install this app within your production)
 

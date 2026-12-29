@@ -304,13 +304,17 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
             client.Handshake();
             Reach(client, State.CONNECTING);
             await Task.Delay(200);
-            Assert.Equal(connects, Count(transport, ChannelFields.META_CONNECT));
+            Assert.True(
+                Count(transport, ChannelFields.META_CONNECT) == connects,
+                $"no connect while gated (expected {connects}): {SendTrace(transport)}");
 
             gate.SetResult(true);
             WaitSends(transport, ChannelFields.META_CONNECT, connects + 1);
             await Task.Delay(300);
 
-            Assert.Equal(connects + 1, Count(transport, ChannelFields.META_CONNECT));
+            Assert.True(
+                Count(transport, ChannelFields.META_CONNECT) == connects + 1,
+                $"exactly one connect after the gate opens (expected {connects + 1}): {SendTrace(transport)}");
         }
 
         [Theory]
@@ -350,6 +354,10 @@ namespace CometD.NetCore.Tests.Client.BayeuxClientTests
         }
 
         private int _holdConnects;
+
+        // Every send in order as channel@clientId, so a flaky failure shows which session sent the extra connect.
+        private static string SendTrace(FakeClientTransport transport)
+            => string.Join(", ", transport.Sends.SelectMany(s => s.Messages).Select(m => m.Channel + "@" + (m.ClientId ?? "-")));
 
         private static void ReplyHandshake(FakeClientTransport transport)
         {

@@ -1,6 +1,15 @@
 Change Log
 ===============================================================================
 
+Version 2.2.1
+---------------------------
+* Add SUPPORT.md and a Paid help section to both READMEs
+* CometD.NetCore2 now includes its README on nuget.org
+* Add a contact link to the issue template chooser
+* Rebuild the docs site as static HTML pages; DocFX and the API reference are removed
+* Fix XML doc crefs and param tags in code comments; the build now reports broken crefs and param tags (CS1574, CS1572)
+* Version 2.2.1 (`VersionPrefix`)
+
 Version 2.2.0
 ---------------------------
 * Add async message listeners: `IAsyncMessageListener` and `channel.Subscribe(IAsyncMessageListener)`; listeners are awaited in arrival order, the next `/meta/connect` waits for them, and they are cancelled on `Disconnect`/`Abort` (#24, #23)

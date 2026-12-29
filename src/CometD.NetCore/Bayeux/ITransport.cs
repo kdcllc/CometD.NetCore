@@ -47,7 +47,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         /// <returns> The well known name of this transport, used in transport negotiations.
         /// </returns>
-        /// <seealso cref="IBayeux.getAllowedTransports()">
+        /// <seealso cref="IBayeux.AllowedTransports">
         /// </seealso>
         string Name { get; }
 
@@ -74,7 +74,7 @@ namespace CometD.NetCore.Bayeux
         /// </param>
         /// <returns> the configuration option with the given {@code qualifiedName}.
         /// </returns>
-        /// <seealso cref="getOptionNames()">
+        /// <seealso cref="OptionNames">
         /// </seealso>
         object GetOption(string name);
     }

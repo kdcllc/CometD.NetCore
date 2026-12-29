@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salesforce Streaming API - CometD.NetCore2</title>
+<meta name="description" content="Access token refresh, replay tokens and resubscribe after rehandshake with CometD.NetCore2.">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="CometD.NetCore2 logo"><span>CometD.NetCore2</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="index.html#about">About</a></li>
+        <li><a href="index.html#install">Install</a></li>
+        <li><a href="index.html#quick-start">Quick start</a></li>
+        <li><a href="index.html#testing">Testing</a></li>
+        <li><a href="index.html#releases">Releases</a></li>
+        <li><a href="index.html#paid-help">Paid help</a></li>
+        <li><a href="streaming.html" aria-current="page">Streaming</a></li>
+        <li><a href="async.html">Async API</a></li>
+        <li><a href="pubsub.html">Pub/Sub</a></li>
+        <li><a href="setup.html">Salesforce setup</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Salesforce Streaming API</h1>
+      <p class="lead">Refresh access tokens, replay events and resubscribe after a rehandshake.</p>
+      <div class="btns">
+        <a class="btn primary" href="#token-refresh">Start</a>
+        <a class="btn" href="index.html">Back to home</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="token-refresh">
+    <div class="wrap">
+      <h2>Access token refresh</h2>
+      <p>Send the first token as a transport header. To have the client replace a rejected token, implement <code>IAccessTokenProvider</code> and set <code>client.AccessTokenProvider</code>. Return the bare token, without the <code>Bearer </code> prefix.</p>
+      <pre><code>public class TokenProvider : IAccessTokenProvider
+{
+    public Task&lt;string&gt; GetAccessTokenAsync(bool forceRefresh, CancellationToken cancellationToken)
+    {
+        // FetchTokenAsync is your code; get a new token when forceRefresh is true
+        return FetchTokenAsync(forceRefresh, cancellationToken);
+    }
+}
+
+var headers = new NameValueCollection { { "Authorization", "Bearer " + token } };
+using var transport = new LongPollingTransport(new Dictionary&lt;string, object&gt;(), headers);
+using var client = new BayeuxClient(url, transport);
+
+client.AccessTokenProvider = new TokenProvider();
+client.Handshake();</code></pre>
+      <p>The provider is called when a handshake, connect or subscribe reply has a <code>401::</code> error. The client then sets the <code>Authorization</code> header and handshakes again. It disconnects after <code>maxAuthRefreshAttempts</code> attempts (default 3; change it with <code>client.SetOption(BayeuxClient.MAX_AUTH_REFRESH_ATTEMPTS_OPTION, 5)</code> before the handshake).</p>
+    </div>
+  </section>
+
+  <section id="replay">
+    <div class="wrap">
+      <h2>Replay tokens</h2>
+      <p>Replay IDs are opaque. Pass a <code>ReplayToken</code> when you first get a channel; an existing channel keeps the token it has. The replay ID is sent through <code>ReplayExtension</code>.</p>
+      <pre><code>client.AddExtension(new ReplayExtension());
+
+var channel = client.GetChannel("/event/My_Event__e", new ReplayToken("12345"));
+// or ReplayToken.NewEvents (-1, only new events), ReplayToken.AllRetained (-2, all retained events)
+channel.Subscribe(listener); // your IMessageListener</code></pre>
+    </div>
+  </section>
+
+  <section id="resubscribe">
+    <div class="wrap">
+      <h2>Resubscribe after a rehandshake</h2>
+      <p>By default, subscriptions are dropped when the client handshakes again. Opt in to keep the listeners and subscribe again, resuming from the last received replay ID:</p>
+      <pre><code>client.ResubscribeOnRehandshake = true;</code></pre>
+      <p class="note">With this on, do not also subscribe again in a handshake listener. Listeners are not de-duplicated, so the same listener is added twice and receives each event twice.</p>
+      <p>To try the client you need a Salesforce org with a Connected App and a Platform Event. See the <a href="setup.html">Salesforce setup guide</a>. Use your sandbox custom domain for the login. For the gRPC alternative, see the <a href="pubsub.html">Pub/Sub API</a> package.</p>
+    </div>
+  </section>
+
+</main>
+<footer>
+  <div class="wrap">
+    <div>CometD.NetCore2 is released under the MIT License.</div>
+    <ul>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore">GitHub</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2">NuGet: CometD.NetCore2</a></li>
+      <li><a href="https://www.nuget.org/packages/CometD.NetCore2.PubSub">NuGet: CometD.NetCore2.PubSub</a></li>
+      <li><a href="https://github.com/kdcllc/CometD.NetCore/blob/master/SUPPORT.md">Support</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
