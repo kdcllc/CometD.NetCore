@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 
 using CometD.NetCore.Bayeux;
 using CometD.NetCore.Bayeux.Client;
@@ -15,8 +16,11 @@ namespace CometD.NetCore.Common
     {
         private readonly ConcurrentDictionary<string, object> _attributes = new ConcurrentDictionary<string, object>();
         private readonly ThreadSafeList<IExtension> _extensions = new ThreadSafeList<IExtension>();
+        private readonly object _asyncLock = new object();
         private int _batch;
         private int _idGen;
+        private Task _asyncTail = Task.CompletedTask;
+        private CancellationTokenSource _asyncCts = new CancellationTokenSource();
 
         public void AddExtension(IExtension extension)
         {
@@ -173,6 +177,7 @@ namespace CometD.NetCore.Common
             var channelId = channel.ChannelId;
 
             channel.NotifyMessageListeners(message);
+            QueueAsyncListeners(channel, message);
 
             foreach (var channelPattern in channelId.Wilds)
             {
@@ -182,6 +187,81 @@ namespace CometD.NetCore.Common
                     var wildChannel = (AbstractSessionChannel)GetChannel(channelPattern);
                     wildChannel.NotifyMessageListeners(message);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Gets a task that is completed when no async listener invocation is pending.
+        /// </summary>
+        internal Task AsyncDispatchIdle
+        {
+            get
+            {
+                lock (_asyncLock)
+                {
+                    return _asyncTail;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cancels the token handed to async listeners of the current session.
+        /// </summary>
+        protected internal void CancelAsyncDispatch()
+        {
+            CancellationTokenSource cts;
+            lock (_asyncLock)
+            {
+                cts = _asyncCts;
+            }
+
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Replaces a cancelled token source with a new one.
+        /// </summary>
+        protected internal void RenewAsyncDispatch()
+        {
+            lock (_asyncLock)
+            {
+                if (!_asyncCts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var old = _asyncCts;
+                _asyncCts = new CancellationTokenSource();
+                _asyncTail.ContinueWith(_ => old.Dispose(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
+        }
+
+        private void QueueAsyncListeners(AbstractSessionChannel channel, IMutableMessage message)
+        {
+            var snapshot = channel.AsyncSubscriptionsSnapshot();
+            if (snapshot.Count == 0)
+            {
+                return;
+            }
+
+            lock (_asyncLock)
+            {
+                var token = _asyncCts.Token;
+                _asyncTail = _asyncTail.ContinueWith(
+                    _ => channel.InvokeAsyncListenersAsync(message, snapshot, token),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default).Unwrap().ContinueWith(
+                    t => { _ = t.Exception; },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default);
             }
         }
 

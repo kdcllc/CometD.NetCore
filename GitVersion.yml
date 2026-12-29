@@ -11,7 +11,7 @@
 # release tag, so it only ever grows on one branch for one base version (no duplicates).
 # Bump next-version only to jump to a new line before any tag for it exists.
 workflow: GitHubFlow/v1
-next-version: 2.1.0
+next-version: 2.2.0
 tag-prefix: '[vV]?'
 commit-message-incrementing: Enabled
 branches:
