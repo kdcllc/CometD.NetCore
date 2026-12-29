@@ -7,7 +7,7 @@ Version 2.2.1
 * CometD.NetCore2 now includes its README on nuget.org
 * Add a contact link to the issue template chooser
 * Rebuild the docs site as static HTML pages; DocFX and the API reference are removed
-* Fix XML doc crefs in code comments
+* Fix XML doc crefs and param tags in code comments; the build now reports broken crefs and param tags (CS1574, CS1572)
 * Version 2.2.1 (`VersionPrefix`)
 
 Version 2.2.0

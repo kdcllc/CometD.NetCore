@@ -3,50 +3,44 @@ using System.Collections.Generic;
 
 namespace CometD.NetCore.Bayeux
 {
-    /// <summary> The mutable version of a {@link Message}.</summary>
+    /// <summary> The mutable version of a <see cref="IMessage"/>.</summary>
     public interface IMutableMessage : IMessage
     {
         /// <summary>
         /// Channel.
         /// </summary>
-        /// <param name="channel">the channel of this message.
-        /// </param>
+        /// <value>the channel of this message.</value>
         new string Channel { get; set; }
 
         /// <summary>
         /// Subscription.
         /// </summary>
-        /// <param name="subscription">the subscription of this message.
-        /// </param>
+        /// <value>the subscription of this message.</value>
         new string Subscription { get; set; }
 
         /// <summary>
         /// ReplayId.
         /// </summary>
-        /// <param name="replayid">the replayid of this message.
-        /// </param>
+        /// <value>the replayid of this message.</value>
         [Obsolete("Replay IDs are opaque. Use ReplayToken (DictionaryMessage.ReplayToken, AbstractSessionChannel.ReplayToken, AbstractClientSession.GetChannel(string, ReplayToken)).")]
         new long ReplayId { get; set; }
 
         /// <summary>
         /// ClientId.
         /// </summary>
-        /// <param name="clientId">the client id of this message.
-        /// </param>
+        /// <value>the client id of this message.</value>
         new string ClientId { get; set; }
 
         /// <summary>
         /// Data.
         /// </summary>
-        /// <param name="data">the data of this message.
-        /// </param>
+        /// <value>the data of this message.</value>
         new object Data { get; set; }
 
         /// <summary>
         /// Id.
         /// </summary>
-        /// <param name="id">the id of this message.
-        /// </param>
+        /// <value>the id of this message.</value>
         new string Id { get; set; }
 
         /// <summary>
@@ -54,21 +48,21 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         new bool Successful { get; set; }
 
-        /// <summary> Convenience method to retrieve the {@link #ADVICE_FIELD} and create it if it does not exist.</summary>
+        /// <summary> Convenience method to retrieve the advice field and create it if it does not exist.</summary>
         /// <param name="create">whether to create the advice field if it does not exist.
         /// </param>
         /// <returns> the advice of the message.
         /// </returns>
         IDictionary<string, object> GetAdvice(bool create);
 
-        /// <summary> Convenience method to retrieve the {@link #DATA_FIELD} and create it if it does not exist.</summary>
+        /// <summary> Convenience method to retrieve the data field and create it if it does not exist.</summary>
         /// <param name="create">whether to create the data field if it does not exist.
         /// </param>
         /// <returns> the data of the message.
         /// </returns>
         IDictionary<string, object> GetDataAsDictionary(bool create);
 
-        /// <summary> Convenience method to retrieve the {@link #EXT_FIELD} and create it if it does not exist.</summary>
+        /// <summary> Convenience method to retrieve the ext field and create it if it does not exist.</summary>
         /// <param name="create">whether to create the ext field if it does not exist.
         /// </param>
         /// <returns> the ext of the message.

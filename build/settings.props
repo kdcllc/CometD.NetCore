@@ -7,7 +7,7 @@
 		<VersionPrefix>2.2.1</VersionPrefix>
 		<TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 		<SuppressNETCoreSdkPreviewMessage>true</SuppressNETCoreSdkPreviewMessage>
-		<NoWarn>$(NoWarn);CS1591;CS1574;CS1572</NoWarn>
+		<NoWarn>$(NoWarn);CS1591</NoWarn>
 	</PropertyGroup>
 
 	<PropertyGroup Label="Ownership Settings">
