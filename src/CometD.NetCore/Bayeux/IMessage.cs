@@ -40,7 +40,7 @@ namespace CometD.NetCore.Bayeux
         /// <summary> Convenience method to retrieve the {@link #DATA_FIELD}.</summary>
         /// <returns> the data of the message.
         /// </returns>
-        /// <seealso cref="getDataAsMap()">
+        /// <seealso cref="DataAsDictionary">
         /// </seealso>
         object Data { get; }
 
@@ -49,7 +49,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         /// <returns> the data of the message as a map.
         /// </returns>
-        /// <seealso cref="getData()">
+        /// <seealso cref="Data">
         /// </seealso>
         IDictionary<string, object> DataAsDictionary { get; }
 

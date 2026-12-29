@@ -33,7 +33,7 @@ namespace CometD.NetCore.Bayeux
         /// </summary>
         /// <returns> whether the session is connected.
         /// </returns>
-        /// <seealso cref="Disconnect()">
+        /// <seealso cref="Disconnect">
         /// </seealso>
         bool Connected { get; }
 
@@ -62,14 +62,14 @@ namespace CometD.NetCore.Bayeux
         void Batch(Action batch);
 
         /// <summary> Disconnects this session, ending the link between the client and the server peers.</summary>
-        /// <seealso cref="isConnected()">
+        /// <seealso cref="Connected">
         /// </seealso>
         void Disconnect();
 
         /// <summary> <p>Ends a batch started with {@link #startBatch()}.</p></summary>
         /// <returns> true if the batch ended and there were messages to send.
         /// </returns>
-        /// <seealso cref="StartBatch()">
+        /// <seealso cref="StartBatch">
         /// </seealso>
         bool EndBatch();
 
@@ -102,7 +102,7 @@ namespace CometD.NetCore.Bayeux
         /// <p>This method is to be used in the cases where the use of {@link #batch(Runnable)}
         /// is not possible or would make the code more complex.</p>
         /// </summary>
-        /// <seealso cref="EndBatch()">
+        /// <seealso cref="EndBatch">
         /// </seealso>
         /// <seealso cref="batch(IRunnable)">
         /// </seealso>
